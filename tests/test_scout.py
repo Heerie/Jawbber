@@ -16,7 +16,7 @@ from jawbber.store import Store
 from jawbber.workspace import Workspace
 
 FAKE_CLAUDE = (sys.executable, str(Path(__file__).with_name("fake_claude.py")))
-SEARCH = Search(prompt="Space jobs", cities=[City.PUNE], limit=2)
+SEARCH = Search(roles=["Data Scientist", "ML Engineer"], cities=[City.PUNE], limit=2)
 
 
 class Setup:
@@ -55,8 +55,9 @@ def companies(*names: str, notes: str = "", **changes: str) -> dict[str, Any]:
                 "domain": f"{name.lower()}.com",
                 "city": City.PUNE,
                 "sector": "Space tech",
-                "role": "Data Scientist",
-                "role_url": "https://jobs.example.com",
+                "fit_role": "ml engineer",
+                "opening": "Machine Learning Engineer",
+                "opening_url": "https://jobs.example.com",
                 "reason": "It hires data scientists.",
                 **changes,
             }
@@ -83,11 +84,14 @@ def test_continues_one_conversation_until_it_has_enough(setup: Setup) -> None:
     setup.scout.find_companies(SEARCH, job)
 
     assert [company.name for company in setup.store.companies()] == ["Acme", "Zeta"]
+    assert setup.store.companies()[0].fit_role == "ML Engineer"
     assert (job.done, job.total) == (2, 2)
     assert "Searching for space jobs" in job.view().log
 
     first, second = setup.calls
-    assert "any opening has to be based there: Pune." in first["prompt"]
+    assert "They want to work as: Data Scientist; ML Engineer." in first["prompt"]
+    assert "The job has to be in one of these cities: Pune." in first["prompt"]
+    assert "Also:" not in first["prompt"]
     assert "--resume" not in first["options"]
     assert second["options"][-2:] == ["--resume", "chat-1"]
     assert second["prompt"].startswith("Find 1 more.")
@@ -112,21 +116,24 @@ def test_explains_why_a_company_cannot_be_used(
 
 
 def test_drops_links_that_are_not_web_pages(setup: Setup) -> None:
-    setup.script(companies("Acme", role_url="javascript:alert(1)"), companies())
+    setup.script(companies("Acme", opening_url="javascript:alert(1)"), companies())
     setup.scout.find_companies(SEARCH, Job("test"))
-    assert setup.store.companies()[0].role_url == ""
+    assert setup.store.companies()[0].opening_url == ""
 
 
-def test_no_cities_means_all_of_them(setup: Setup) -> None:
-    setup.script(companies("Acme", city=City.KOLKATA))
-    setup.scout.find_companies(Search(prompt="Space jobs", limit=1), Job("test"))
-    assert setup.store.companies()[0].city == "Kolkata"
+def test_no_cities_means_all_and_odd_roles_mean_the_first(setup: Setup) -> None:
+    setup.script(companies("Acme", city=City.KOLKATA, fit_role="Astronaut"))
+    search = Search(roles=["Data Scientist"], details="Startups only", limit=1)
+    setup.scout.find_companies(search, Job("test"))
+    [company] = setup.store.companies()
+    assert (company.city, company.fit_role) == ("Kolkata", "Data Scientist")
+    assert "Also: Startups only" in setup.calls[0]["prompt"]
 
 
 def test_remembers_the_resume_and_earlier_searches(setup: Setup) -> None:
     setup.workspace.save_resume(b"%PDF-1.7")
     setup.script(
-        {"summary": "Two years of satellite imagery work."},
+        {"summary": "Two years of satellite imagery work.", "roles": ["Data Scientist"]},
         companies("Acme", "Zeta", notes="Startup lists worked well."),
     )
     setup.scout.find_companies(SEARCH, Job("test"))
@@ -136,25 +143,36 @@ def test_remembers_the_resume_and_earlier_searches(setup: Setup) -> None:
     setup.scout.find_companies(SEARCH, Job("test"))
     [call] = setup.calls  # The resume isn't read again.
     assert "Two years of satellite imagery work." in call["prompt"]
-    assert "Startup lists worked well." in call["prompt"]
+    assert "- Data Scientist; ML Engineer: Startup lists worked well." in call["prompt"]
     assert "avoid similar ones: Zeta (Space tech)." in call["prompt"]
     assert "skip: Acme, Zeta." in call["prompt"]
 
     setup.workspace.save_resume(b"%PDF-1.7 new")
-    assert not setup.workspace.profile.exists()
+    assert setup.workspace.profile() is None
 
 
 def test_claude_gets_only_the_tools_it_needs(setup: Setup) -> None:
     setup.workspace.save_resume(b"%PDF-1.7")
-    setup.script({"summary": "Data scientist."}, companies())
+    setup.script({"summary": "Data scientist.", "roles": []}, companies())
     setup.scout.find_companies(SEARCH, Job("test"))
     tools = [call["options"][call["options"].index("--tools") + 1] for call in setup.calls]
     assert tools == ["Read", "WebSearch,WebFetch"]
     assert all("--safe-mode" in call["options"] for call in setup.calls)
 
 
+def test_reads_the_resume_once(setup: Setup) -> None:
+    with pytest.raises(JawbberError, match="Add your resume"):
+        setup.scout.read_resume(Job("test"))
+    setup.workspace.save_resume(b"%PDF-1.7")
+    setup.script({"summary": "Vision work.", "roles": ["Data Scientist", "CV Engineer"]})
+    profile = setup.scout.read_resume(Job("test"))
+    assert setup.workspace.profile() == profile
+    assert profile.roles == ["Data Scientist", "CV Engineer"]
+    assert "describe this person's background" in setup.calls[0]["prompt"]
+
+
 def test_only_saves_published_addresses_at_the_company(setup: Setup) -> None:
-    acme = setup.store.add_company("Acme", "acme.com")
+    acme = setup.store.add_company("Acme", "acme.com", fit_role="Data Scientist")
     assert acme
     setup.script(
         {
@@ -167,6 +185,7 @@ def test_only_saves_published_addresses_at_the_company(setup: Setup) -> None:
         }
     )
     setup.scout.find_people([acme], Job("test"))
+    assert "Acme (acme.com), : . For: Data Scientist." in setup.calls[0]["prompt"]
     assert {contact.name: contact.email for contact in setup.store.contacts()} == {
         "Hiring team": "join@acme.com",
         "Asha Rao": "asha@acme.com",

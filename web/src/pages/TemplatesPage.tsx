@@ -35,7 +35,7 @@ function TemplateEditor({ view: { settings, placeholders } }: { view: SettingsVi
   const example: Record<string, string> = {
     first_name: kind === "hiring" ? "Acme team" : "Asha",
     company: "Acme",
-    role: settings.target_role || "Data Scientist",
+    role: "Data Scientist",
     sender_name: settings.full_name || "Your Name",
     phone: settings.phone,
     link: settings.link,

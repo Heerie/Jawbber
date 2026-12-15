@@ -10,14 +10,19 @@ no shared server, and nobody else sees your data.
 
 ## What it does
 
-1. **Finds companies.** Claude searches the web for companies that match your description and your
-   resume, with current openings first. Choose which cities to search: Ahmedabad, Bengaluru, Chennai,
-   Delhi NCR, Hyderabad, Kolkata, Mumbai and Pune for now.
-2. **Finds people.** For the companies you keep, Claude looks up founders, executives, recruiters
+1. **Reads your resume.** Claude works out your skills, the domains you've worked in, your level, and
+   the industries where your background is valued, and suggests roles. You can correct what it got
+   wrong.
+2. **Finds every company that fits.** Tell it the roles you want and the cities: Ahmedabad,
+   Bengaluru, Chennai, Delhi NCR, Hyderabad, Kolkata, Mumbai or Pune, for now. Claude searches the
+   web until it runs out of good matches, up to a limit you choose. Companies with openings for your
+   roles come first, then those whose work fits your background.
+3. **Finds people.** For the companies you keep, Claude looks up founders, executives, recruiters
    and any published address for applications.
-3. **Emails them.** You review every email before it goes out. Most people's addresses aren't
+4. **Emails them.** You review every email before it goes out. Each email names the role that
+   company fits. Most people's addresses aren't
    public, so Jawbber tries the likeliest one. If it bounces, it tries the next.
-4. **Follows the results.** The dashboard shows what was delivered, what bounced and who replied.
+5. **Follows the results.** The dashboard shows what was delivered, what bounced and who replied.
 
 Know a recruiter's name but not their address? Enter the name and company on the **Recruiters** tab.
 
@@ -45,10 +50,10 @@ The dashboard opens in your browser. On the **Settings** tab:
 1. **Check that Claude is connected.** It shows the account and plan that Claude Code is signed in to.
 2. **Connect Gmail.** Turn on 2-Step Verification, create an
    [app password](https://myaccount.google.com/apppasswords), and paste it in.
-3. **Add your resume** as a PDF, and fill in your name and the role you want.
+3. **Add your resume** as a PDF, and fill in your name.
 4. **Add your current employer's domain** to *Never contact*, if you don't want them to hear from you.
 
-Then describe the job on the **Companies** tab. Before your first batch, use **Send me samples** to
+Then check how Claude read your resume on the **Companies** tab, and choose your roles and cities. Before your first batch, use **Send me samples** to
 see the emails in your own inbox, and edit the wording on the **Templates** tab.
 
 ## How it uses Claude
@@ -57,7 +62,8 @@ Jawbber runs the Claude Code on your computer in the background. You sign in to 
 so Jawbber never asks for, sees or stores your Claude login. Searches count towards your plan's usage
 limits, so start with five companies. If you reach a limit, everything found so far is kept.
 
-To use less of your plan, Claude reads your resume once and keeps a short summary. Each search is one
+To use less of your plan, Claude reads your resume once and keeps a short summary, which you can
+edit. Each search is one
 conversation, so Claude remembers what it has already looked at. The next search starts with brief
 notes on what worked before and the companies you turned down.
 

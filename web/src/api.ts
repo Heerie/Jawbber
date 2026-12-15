@@ -19,8 +19,11 @@ export interface Company {
   domain: string;
   city: string;
   sector: string;
-  role: string;
-  role_url: string;
+  /** A listed job that fits, if Claude found one. */
+  opening: string;
+  opening_url: string;
+  /** Which of the roles the user wants it fits. */
+  fit_role: string;
   reason: string;
   included: boolean;
   researched: boolean;
@@ -48,10 +51,18 @@ export interface Reply {
 }
 
 export interface Search {
-  prompt: string;
+  roles: string[];
   /** Empty means every city. */
   cities: string[];
+  details: string;
   limit: number;
+}
+
+/** How Claude reads the resume. Users can correct it. */
+export interface Profile {
+  summary: string;
+  /** Roles Claude suggests. */
+  roles: string[];
 }
 
 export interface Dashboard {
@@ -88,7 +99,6 @@ export interface Settings {
   full_name: string;
   phone: string;
   link: string;
-  target_role: string;
   gmail_address: string;
   model: string;
   daily_limit: number;
@@ -106,7 +116,7 @@ export interface ClaudeAccount {
 
 export interface Setup {
   gmail: boolean;
-  profile: boolean;
+  name: boolean;
   resume: boolean;
 }
 
@@ -146,6 +156,7 @@ export const api = {
   dashboard: () => request<Dashboard>("GET", "/dashboard"),
   settings: () => request<SettingsView>("GET", "/settings"),
   claude: () => request<ClaudeAccount>("GET", "/claude"),
+  profile: () => request<Profile | null>("GET", "/profile"),
   job: () => request<Job | null>("GET", "/job"),
   drafts: (size: number) => request<Draft[]>("GET", `/drafts?size=${size}`),
 
@@ -153,12 +164,14 @@ export const api = {
   connectGmail: (account: { address: string; app_password: string }) =>
     request<SettingsView>("PUT", "/gmail", account),
   uploadResume: (pdf: File) => request<SettingsView>("PUT", "/resume", pdf),
+  readResume: () => request<Job>("POST", "/profile"),
+  correctProfile: (profile: Profile) => request<Profile>("PUT", "/profile", profile),
 
   findCompanies: (search: Search) => request<Job>("POST", "/searches", search),
   findPeople: () => request<Job>("POST", "/people"),
   includeCompany: ({ id, included }: { id: number; included: boolean }) =>
     request<void>("PATCH", `/companies/${id}`, { included }),
-  addRecruiter: (recruiter: { name: string; company: string; domain: string }) =>
+  addRecruiter: (recruiter: { name: string; company: string; role: string; domain: string }) =>
     request<Draft>("POST", "/recruiters", recruiter),
 
   send: (batch: { contact_ids: number[]; sample: boolean }) =>

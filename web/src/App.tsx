@@ -99,7 +99,7 @@ function SetupAlert({ onOpenSettings }: { onOpenSettings: () => void }) {
   const missing = [
     !claude.signed_in && "connect Claude",
     !data.setup.gmail && "connect Gmail",
-    !data.setup.profile && "add your name and role",
+    !data.setup.name && "add your name",
     !data.setup.resume && "add your resume",
   ].filter((step) => step !== false);
   if (missing.length === 0) return null;

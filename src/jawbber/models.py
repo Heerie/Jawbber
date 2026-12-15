@@ -1,8 +1,9 @@
 """The things Jawbber keeps track of."""
 
 from enum import StrEnum
+from typing import Annotated
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 
 class City(StrEnum):
@@ -18,12 +19,23 @@ class City(StrEnum):
     PUNE = "Pune"
 
 
-class Search(BaseModel):
-    """The job someone wants. No cities means any of them."""
+Role = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)]
 
-    prompt: str = Field(min_length=10, max_length=2000)
+
+class Search(BaseModel):
+    """What someone is looking for. No cities means any of them."""
+
+    roles: list[Role] = Field(min_length=1, max_length=10)
     cities: list[City] = []
-    limit: int = Field(default=20, ge=1, le=50)
+    details: str = Field(default="", max_length=1000)
+    limit: int = Field(default=25, ge=1, le=100)
+
+
+class Profile(BaseModel):
+    """How Claude reads the resume. People can correct it, since it steers every search."""
+
+    summary: str = Field(min_length=1, max_length=3000)
+    roles: list[Role] = Field(default=[], max_length=10)  # Suggested by Claude.
 
 
 class PastSearch(BaseModel):
@@ -49,8 +61,9 @@ class Company(BaseModel):
     domain: str
     city: str
     sector: str
-    role: str
-    role_url: str
+    opening: str  # A listed job that fits, if Claude found one.
+    opening_url: str
+    fit_role: str  # Which of the roles the user wants it fits.
     reason: str
     included: bool
     researched: bool
@@ -64,6 +77,7 @@ class Contact(BaseModel):
     kind: ContactKind
     email: str
     source_url: str
+    role: str  # The role to mention when emailing them. Empty means the company's.
 
 
 class Email(BaseModel):

@@ -1,8 +1,8 @@
-"""Claude searches the web for companies that fit, and for the people to contact there.
+"""Claude reads the resume, then searches the web for companies that fit and the people there.
 
 One search is one conversation: Claude finds a few companies at a time, hears which ones couldn't be
-used and why, and carries on. Between searches it gets a short memory instead of old conversations,
-which would use more of the user's Claude plan every time.
+used and why, and carries on until it runs out of good matches. Between searches it gets a short
+memory instead of old conversations, which would use more of the user's Claude plan every time.
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +14,7 @@ from jawbber import addresses
 from jawbber.claude import Claude
 from jawbber.errors import JawbberError
 from jawbber.jobs import Job
-from jawbber.models import City, Company, ContactKind, Search
+from jawbber.models import City, Company, ContactKind, Profile, Search
 from jawbber.store import HIRING_TEAM, Store
 from jawbber.workspace import Workspace
 
@@ -24,8 +24,14 @@ _PARALLEL_LOOKUPS = 2
 _SEARCHES_REMEMBERED = 5
 
 
-class Profile(BaseModel):
-    summary: str
+class ResumeReading(BaseModel):
+    summary: str = Field(
+        description="At most 200 words for someone looking for employers on their behalf: skills "
+        "and tools, the domains and problems they've worked on, level of experience, education, "
+        "and the industries and kinds of companies where this background is valued. Leave out "
+        "their name, contact details and the names of employers."
+    )
+    roles: list[str] = Field(description="Three to five job titles this person fits.")
 
 
 class FoundCompany(BaseModel):
@@ -38,9 +44,12 @@ class FoundCompany(BaseModel):
     sector: str = Field(
         description="What the company does, in two to four words. Always filled in."
     )
-    role: str = Field(description="A current opening that fits. Empty if you didn't find one.")
-    role_url: str = Field(description="The page that lists the opening, or empty.")
-    reason: str = Field(description="Why it fits the search, in one short sentence.")
+    fit_role: str = Field(description="Which of the job seeker's roles fits best, as written.")
+    opening: str = Field(
+        description="The job title of a current opening that fits, as listed. Empty if none."
+    )
+    opening_url: str = Field(description="The page that lists the opening, or empty.")
+    reason: str = Field(description="Why it fits this person, in one short sentence.")
 
 
 class FoundCompanies(BaseModel):
@@ -79,28 +88,41 @@ class Scout:
         self._workspace = workspace
         self._blocked = workspace.settings().blocked_domains
 
+    def read_resume(self, job: Job) -> Profile:
+        """Have Claude read the resume once. The result steers every search after that."""
+        resume = self._workspace.resume
+        if not resume.exists():
+            raise JawbberError("Add your resume in Settings first.")
+        job.log("Reading your resume")
+        prompt = f"Read {resume.name} in this folder, and describe this person's background."
+        reading, _ = self._claude.ask(prompt, ResumeReading, job, tools=["Read"])
+        profile = Profile(summary=reading.summary, roles=reading.roles[:10])
+        self._workspace.save_profile(profile)
+        return profile
+
     def find_companies(self, search: Search, job: Job) -> None:
+        """Find companies that fit until there are no more good matches, or the search's limit."""
         job.total = search.limit
         cities = search.cities or list(City)
         memory = self._memory(job)
         search_id = self._store.add_search(search)
+        details = f"\nAlso: {search.details}\n" if search.details.strip() else ""
 
         prompt = f"""\
-Find companies for this job search:
+Find every company that's a good fit for this job seeker.
 
-<search>
-{search.prompt}
-</search>
-
-Each one needs an office in one of these cities, and any opening has to be based there: \
-{", ".join(cities)}.
-
-Put companies with a current opening that fits first. Then add companies that plausibly hire for \
-this kind of work, even if nothing is listed today. Check that each one is still operating.
-
+They want to work as: {"; ".join(search.roles)}.
+The job has to be in one of these cities: {", ".join(cities)}.
+{details}
 {memory}
 
-Start with {min(_COMPANIES_AT_ONCE, search.limit)} companies. I'll ask for more."""
+Look for them in this order:
+1. Companies with a current opening for one of these roles in one of these cities.
+2. Companies whose work fits this person's background and that hire for these roles, even if \
+nothing is listed today.
+
+Check that each one is still operating. Start with {min(_COMPANIES_AT_ONCE, search.limit)} \
+companies. I'll ask for more."""
         conversation = None
         # A few more rounds than needed, to replace companies that can't be used.
         for _ in range(search.limit // _COMPANIES_AT_ONCE + 3):
@@ -110,25 +132,27 @@ Start with {min(_COMPANIES_AT_ONCE, search.limit)} companies. I'll ask for more.
             self._store.save_notes(search_id, found.notes)
             problems = []
             for company in found.companies:
-                if job.done < search.limit and (problem := self._save(company, cities, job)):
+                problem = self._save(company, search, cities, job)
+                if problem and job.done < search.limit:
                     problems.append(f"- {company.name}: {problem}")
             if job.done >= search.limit or not found.companies:
                 return
             wanted = min(_COMPANIES_AT_ONCE, search.limit - job.done)
-            prompt = f"Find {wanted} more. If there are no more good matches, return an empty list."
+            prompt = f"Find {wanted} more. When there are no more good matches, return none."
             if problems:
                 prompt += "\n\nThese couldn't be used:\n" + "\n".join(problems)
 
     def find_people(self, companies: list[Company], job: Job) -> None:
         """Look up who to write to at each company, several companies per conversation."""
         job.total = len(companies)
-        profile = self._profile(job)
+        background = self._background(job)
         groups = [
             companies[start : start + _COMPANIES_AT_ONCE]
             for start in range(0, len(companies), _COMPANIES_AT_ONCE)
         ]
         with ThreadPoolExecutor(_PARALLEL_LOOKUPS) as pool:
-            for count in pool.map(lambda group: self._find_people_at(group, profile, job), groups):
+            work = pool.map(lambda group: self._find_people_at(group, background, job), groups)
+            for count in work:
                 job.done += count
 
     def find_domain(self, company: str, job: Job) -> str:
@@ -140,32 +164,39 @@ Start with {min(_COMPANIES_AT_ONCE, search.limit)} companies. I'll ask for more.
             raise JawbberError(f"Couldn't find the email domain for {company}. Enter it yourself.")
         return domain
 
-    def _save(self, company: FoundCompany, cities: list[City], job: Job) -> str | None:
+    def _save(
+        self, company: FoundCompany, search: Search, cities: list[City], job: Job
+    ) -> str | None:
         """Save a company. Returns the reason if it can't be used."""
+        if job.done >= search.limit:
+            return None
         if company.city not in cities:
             return f"it isn't in {', '.join(cities)}."
         domain, problem = self._check_domain(company.domain)
         if not domain:
             return problem
+        # Claude may reword the role. Fall back to the first one, which the user put first.
+        wanted = {role.casefold(): role for role in search.roles}
         saved = self._store.add_company(
             company.name,
             domain,
             city=company.city,
             sector=company.sector,
-            role=company.role,
-            role_url=_web_link(company.role_url),
+            opening=company.opening,
+            opening_url=_web_link(company.opening_url),
+            fit_role=wanted.get(company.fit_role.strip().casefold(), search.roles[0]),
             reason=company.reason,
         )
         if not saved:
             return "it's already saved."
         job.done += 1
-        job.log(f"Found {company.name}: {company.role or 'no listed opening'}")
+        job.log(f"Found {company.name}: {company.opening or 'no listed opening'}")
         return None
 
-    def _find_people_at(self, companies: list[Company], profile: str, job: Job) -> int:
+    def _find_people_at(self, companies: list[Company], background: str, job: Job) -> int:
         listed = "\n".join(
-            f"- {company.name} ({company.domain}), {company.city}: {company.sector}."
-            + (f" Opening: {company.role}." if company.role else "")
+            f"- {company.name} ({company.domain}), {company.city}: {company.sector}. "
+            + (f"Opening: {company.opening}." if company.opening else f"For: {company.fit_role}.")
             for company in companies
         )
         prompt = f"""\
@@ -174,13 +205,14 @@ Find who a job applicant should write to at each of these companies:
 {listed}
 
 For each company:
-- Up to three leaders: founders, the CEO, the CTO, or the head of the team that would hire them.
+- Up to three leaders: founders, the CEO, the CTO, or the head of the team that would hire for \
+the role.
 - Up to two people in HR or talent acquisition.
 - The address it publishes for job applications, if it has one.
 
 Only list people a source shows in that job today.
 
-{profile}"""
+{background}"""
         found, _ = self._claude.ask(prompt, FoundPeople, job, tools=_WEB)
         by_domain = {company.domain: company for company in companies}
         for person in found.people:
@@ -226,11 +258,11 @@ Only list people a source shows in that job today.
         # Companies added for a recruiter have no reason, and were never ticked.
         unticked = [c for c in companies if not c.included and c.reason]
         searches = [
-            f'- "{past.search.prompt}": {past.notes}'
+            f"- {'; '.join(past.search.roles)}: {past.notes}"
             for past in self._store.past_searches(_SEARCHES_REMEMBERED)
             if past.notes
         ]
-        parts = [self._profile(job)]
+        parts = [self._background(job)]
         if searches:
             parts.append("Notes from earlier searches, newest first:\n" + "\n".join(searches))
         if unticked:
@@ -240,20 +272,12 @@ Only list people a source shows in that job today.
             parts.append("Already saved, so skip: " + ", ".join(c.name for c in companies) + ".")
         return "\n\n".join(part for part in parts if part)
 
-    def _profile(self, job: Job) -> str:
-        """Claude's summary of the resume. Claude reads each resume once, then reuses this."""
-        resume, profile = self._workspace.resume, self._workspace.profile
-        if not profile.exists():
-            if not resume.exists():
-                return ""
-            job.log("Reading your resume")
-            prompt = f"""\
-Read {resume.name} in this folder. In at most 150 words, summarize what matters for finding this \
-person a job: their field, skills, experience, education, and the work they'd suit. Leave out \
-their name, contact details and current employer."""
-            answer, _ = self._claude.ask(prompt, Profile, job, tools=["Read"])
-            profile.write_text(answer.summary, encoding="utf-8")
-        return f"About the job seeker: {profile.read_text(encoding='utf-8')}"
+    def _background(self, job: Job) -> str:
+        """The person's background, from the resume. Claude reads it the first time it's needed."""
+        profile = self._workspace.profile()
+        if profile is None and self._workspace.resume.exists():
+            profile = self.read_resume(job)
+        return f"About the job seeker: {profile.summary}" if profile else ""
 
 
 def _web_link(url: str) -> str:

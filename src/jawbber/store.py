@@ -26,9 +26,10 @@ CREATE TABLE IF NOT EXISTS companies (
     domain     TEXT NOT NULL UNIQUE,
     city       TEXT NOT NULL DEFAULT '',
     sector     TEXT NOT NULL DEFAULT '',
-    role       TEXT NOT NULL DEFAULT '',
-    role_url   TEXT NOT NULL DEFAULT '',
-    reason     TEXT NOT NULL DEFAULT '',
+    opening     TEXT NOT NULL DEFAULT '',
+    opening_url TEXT NOT NULL DEFAULT '',
+    fit_role    TEXT NOT NULL DEFAULT '',
+    reason      TEXT NOT NULL DEFAULT '',
     included   INTEGER NOT NULL DEFAULT 1,
     researched INTEGER NOT NULL DEFAULT 0
 );
@@ -40,6 +41,7 @@ CREATE TABLE IF NOT EXISTS contacts (
     kind       TEXT NOT NULL,
     email      TEXT NOT NULL DEFAULT '',
     source_url TEXT NOT NULL DEFAULT '',
+    role       TEXT NOT NULL DEFAULT '',
     UNIQUE (company_id, name)
 );
 CREATE TABLE IF NOT EXISTS emails (
@@ -106,18 +108,19 @@ class Store:
         *,
         city: str = "",
         sector: str = "",
-        role: str = "",
-        role_url: str = "",
+        opening: str = "",
+        opening_url: str = "",
+        fit_role: str = "",
         reason: str = "",
         included: bool = True,
     ) -> Company | None:
         """Save a company and its hiring inbox. Returns None if the domain is already saved."""
         with self._connect() as db:
             row = db.execute(
-                "INSERT INTO companies (name, domain, city, sector, role, role_url, reason,"
-                " included) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+                "INSERT INTO companies (name, domain, city, sector, opening, opening_url,"
+                " fit_role, reason, included) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT (domain) DO NOTHING RETURNING *",
-                (name, domain, city, sector, role, role_url, reason, included),
+                (name, domain, city, sector, opening, opening_url, fit_role, reason, included),
             ).fetchone()
             if row is None:
                 return None
@@ -150,18 +153,20 @@ class Store:
         title: str = "",
         email: str = "",
         source_url: str = "",
+        role: str = "",
     ) -> Contact:
         """Add a contact, or fill in details that were missing from an existing one."""
         with self._connect() as db:
             row = db.execute(
-                "INSERT INTO contacts (company_id, name, kind, title, email, source_url)"
-                " VALUES (?, ?, ?, ?, ?, ?)"
+                "INSERT INTO contacts (company_id, name, kind, title, email, source_url, role)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT (company_id, name) DO UPDATE SET"
                 " title = COALESCE(NULLIF(title, ''), excluded.title),"
                 " email = COALESCE(NULLIF(email, ''), excluded.email),"
-                " source_url = COALESCE(NULLIF(source_url, ''), excluded.source_url)"
+                " source_url = COALESCE(NULLIF(source_url, ''), excluded.source_url),"
+                " role = COALESCE(NULLIF(excluded.role, ''), role)"
                 " RETURNING *",
-                (company_id, name, kind, title, email, source_url),
+                (company_id, name, kind, title, email, source_url, role),
             ).fetchone()
             return Contact(**row)
 

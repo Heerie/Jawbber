@@ -40,7 +40,7 @@ class Outreach:
             contacts[contact.company_id].append(contact)
 
         companies = [company for company in history.companies.values() if company.included]
-        companies.sort(key=lambda company: not company.role)
+        companies.sort(key=lambda company: not company.opening)
         size = min(size, self._left_today(history))
 
         drafts: list[Draft] = []
@@ -182,7 +182,7 @@ class Outreach:
             {
                 "first_name": f"{company.name} team" if shared else name_parts(contact.name)[0],
                 "company": company.name,
-                "role": company.role or self._settings.target_role,
+                "role": contact.role or company.opening or company.fit_role,
                 "sender_name": self._settings.full_name,
                 "phone": self._settings.phone,
                 "link": self._settings.link,

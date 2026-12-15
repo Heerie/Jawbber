@@ -72,7 +72,7 @@ def store(tmp_path: Path) -> Store:
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(full_name="Asha Rao", target_role="Data Scientist")
+    return Settings(full_name="Asha Rao")
 
 
 @pytest.fixture

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from jawbber.claude import PLAN_DEFAULT
 from jawbber.errors import JawbberError
-from jawbber.models import ContactKind
+from jawbber.models import ContactKind, Profile
 from jawbber.templates import DEFAULT_TEMPLATES, Template
 
 _KEYCHAIN_SERVICE = "jawbber"
@@ -21,7 +21,6 @@ class Settings(BaseModel):
     full_name: str = ""
     phone: str = ""
     link: str = ""
-    target_role: str = ""
     gmail_address: str = ""
     model: str = PLAN_DEFAULT
     # Gmail allows 500 a day; staying far below that keeps a personal account out of trouble.
@@ -45,7 +44,7 @@ class Workspace:
         self.root.mkdir(parents=True, exist_ok=True)
         self.database = self.root / "jawbber.db"
         self.resume = self.root / "resume.pdf"
-        self.profile = self.root / "profile.txt"  # Claude's summary of the resume.
+        self._profile = self.root / "profile.json"
         self._settings = self.root / "settings.json"
 
     def settings(self) -> Settings:
@@ -64,7 +63,15 @@ class Workspace:
         if len(pdf) > _MAX_RESUME_BYTES:
             raise JawbberError("Your resume is over 10 MB. Export a smaller PDF.")
         self.resume.write_bytes(pdf)
-        self.profile.unlink(missing_ok=True)
+        self._profile.unlink(missing_ok=True)  # It described the old resume.
+
+    def profile(self) -> Profile | None:
+        if not self._profile.exists():
+            return None
+        return Profile.model_validate_json(self._profile.read_text(encoding="utf-8"))
+
+    def save_profile(self, profile: Profile) -> None:
+        self._profile.write_text(profile.model_dump_json(indent=2), encoding="utf-8")
 
 
 class Secret:

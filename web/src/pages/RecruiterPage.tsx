@@ -8,12 +8,18 @@ import { useState } from "react";
 import { api, type Draft } from "../api";
 import { EmailPreview } from "../components/EmailPreview";
 import { Section } from "../components/Section";
-import { useBusy, useStartJob } from "../hooks";
+import { useBusy, useDashboard, useStartJob } from "../hooks";
 
-const EMPTY = { name: "", company: "", domain: "" };
+const EMPTY = { name: "", company: "", role: "", domain: "" };
 
 export function RecruiterPage() {
-  const [recruiter, setRecruiter] = useState(EMPTY);
+  const dashboard = useDashboard();
+  // Start from the role the user searched for first, which they can change.
+  return dashboard ? <RecruiterForm role={dashboard.last_search?.roles[0] ?? ""} /> : null;
+}
+
+function RecruiterForm({ role }: { role: string }) {
+  const [recruiter, setRecruiter] = useState({ ...EMPTY, role });
   const draft = useMutation({ mutationFn: api.addRecruiter });
 
   const field = (name: keyof typeof EMPTY) => ({
@@ -23,7 +29,7 @@ export function RecruiterPage() {
   });
   const startOver = () => {
     draft.reset();
-    setRecruiter(EMPTY);
+    setRecruiter({ ...EMPTY, role });
   };
 
   return (
@@ -44,13 +50,16 @@ export function RecruiterPage() {
             draft.mutate(recruiter);
           }}
         >
-          <Grid size={{ xs: 12, sm: 4 }}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <TextField label="Full name" required {...field("name")} />
           </Grid>
-          <Grid size={{ xs: 12, sm: 4 }}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <TextField label="Company" required {...field("company")} />
           </Grid>
-          <Grid size={{ xs: 12, sm: 4 }}>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
+            <TextField label="Role you're applying for" required {...field("role")} />
+          </Grid>
+          <Grid size={{ xs: 12, sm: 6, md: 3 }}>
             <TextField
               label="Email domain"
               placeholder="example.com"

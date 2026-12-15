@@ -1,8 +1,8 @@
 import SearchIcon from "@mui/icons-material/Search";
 import Autocomplete from "@mui/material/Autocomplete";
 import Button from "@mui/material/Button";
+import Grid from "@mui/material/Grid";
 import MenuItem from "@mui/material/MenuItem";
-import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
 import { useState } from "react";
 
@@ -10,48 +10,65 @@ import { api, type Search } from "../api";
 import { useBusy, useSettings, useStartJob } from "../hooks";
 import { Section } from "./Section";
 
-const LIMITS = [5, 10, 20, 50];
-const NEW_SEARCH: Search = { prompt: "", cities: [], limit: 20 };
-const EXAMPLE =
-  "Example: data scientist or computer vision roles at space-tech and deep-tech startups. " +
-  "I have one year of experience.";
+const LIMITS = [25, 50, 100];
 
-export function SearchForm({ lastSearch }: { lastSearch: Search | null }) {
-  const [search, setSearch] = useState(lastSearch ?? NEW_SEARCH);
+interface SearchFormProps {
+  lastSearch: Search | null;
+  /** Roles Claude suggests from the resume. */
+  suggestions: string[];
+}
+
+export function SearchForm({ lastSearch, suggestions }: SearchFormProps) {
+  const [search, setSearch] = useState<Search>(
+    lastSearch ?? { roles: suggestions.slice(0, 3), cities: [], details: "", limit: 25 },
+  );
   const cities = useSettings().data?.cities ?? [];
   const start = useStartJob(api.findCompanies);
   const busy = useBusy();
+  const change = (changes: Partial<Search>) => setSearch({ ...search, ...changes });
 
   return (
     <Section
-      title="What job are you looking for?"
-      description="Claude searches the web and lists companies that fit. Bigger searches use more of your Claude plan."
+      title="What are you looking for?"
+      description="Claude finds every company that fits your roles and your resume, starting with those that have openings. Bigger searches use more of your Claude plan."
     >
-      <Stack
-        component="form"
+      <Grid
+        container
         spacing={2}
+        component="form"
         onSubmit={(event) => {
           event.preventDefault();
           start.mutate(search);
         }}
       >
-        <TextField
-          label="Role, industry, and anything else that matters"
-          placeholder={EXAMPLE}
-          value={search.prompt}
-          onChange={(event) => setSearch({ ...search, prompt: event.target.value })}
-          multiline
-          minRows={2}
-          slotProps={{ inputLabel: { shrink: true }, htmlInput: { maxLength: 2000 } }}
-        />
-        <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+        <Grid size={{ xs: 12, md: 6 }}>
+          <Autocomplete
+            multiple
+            freeSolo
+            autoSelect
+            options={suggestions.filter((role) => !search.roles.includes(role))}
+            value={search.roles}
+            onChange={(_, roles) => change({ roles: roles.map((role) => role.trim()).filter(Boolean) })}
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                label="Roles"
+                placeholder={search.roles.length ? "" : "Such as Data Scientist. Press Enter after each."}
+                slotProps={{
+                  ...params.slotProps,
+                  inputLabel: { ...params.slotProps.inputLabel, shrink: true },
+                }}
+              />
+            )}
+          />
+        </Grid>
+        <Grid size={{ xs: 12, md: 6 }}>
           <Autocomplete
             multiple
             disableCloseOnSelect
-            size="small"
             options={cities}
             value={search.cities}
-            onChange={(_, chosen) => setSearch({ ...search, cities: chosen })}
+            onChange={(_, chosen) => change({ cities: chosen })}
             renderInput={(params) => (
               <TextField
                 {...params}
@@ -63,32 +80,44 @@ export function SearchForm({ lastSearch }: { lastSearch: Search | null }) {
                 }}
               />
             )}
-            sx={{ flexGrow: 1 }}
           />
+        </Grid>
+        <Grid size={12}>
+          <TextField
+            label="Anything else (optional)"
+            placeholder="Such as: startups only, space or deep tech, no consulting firms."
+            value={search.details}
+            onChange={(event) => change({ details: event.target.value })}
+            slotProps={{ inputLabel: { shrink: true }, htmlInput: { maxLength: 1000 } }}
+          />
+        </Grid>
+        <Grid size="auto">
           <TextField
             select
-            label="Companies"
+            label="Up to"
             value={search.limit}
-            onChange={(event) => setSearch({ ...search, limit: Number(event.target.value) })}
-            sx={{ width: 120 }}
+            onChange={(event) => change({ limit: Number(event.target.value) })}
+            sx={{ width: 170 }}
           >
             {LIMITS.map((value) => (
               <MenuItem key={value} value={value}>
-                {value}
+                {value} companies
               </MenuItem>
             ))}
           </TextField>
+        </Grid>
+        <Grid size="auto">
           <Button
             type="submit"
             variant="contained"
             startIcon={<SearchIcon />}
-            disabled={search.prompt.trim().length < 10 || busy || start.isPending}
-            sx={{ alignSelf: "flex-start", height: 40, flexShrink: 0 }}
+            disabled={search.roles.length === 0 || busy || start.isPending}
+            sx={{ height: 40 }}
           >
             Find companies
           </Button>
-        </Stack>
-      </Stack>
+        </Grid>
+      </Grid>
     </Section>
   );
 }

@@ -11,7 +11,7 @@ import { useState, type ReactNode } from "react";
 import { api, type SettingsView } from "../api";
 import { ExternalLink } from "../components/ExternalLink";
 import { Section } from "../components/Section";
-import { useChangeSettings, useClaude, useSettings } from "../hooks";
+import { useBusy, useChangeSettings, useClaude, useSettings, useStartJob } from "../hooks";
 
 const MODEL_NAMES: Record<string, string> = {
   default: "Your plan's default",
@@ -121,10 +121,20 @@ function GmailSection({ connected, address: saved }: { connected: boolean; addre
 
 function ResumeSection({ added }: { added: boolean }) {
   const upload = useChangeSettings(api.uploadResume);
+  const read = useStartJob<void>(api.readResume);
+  const claude = useClaude().data;
+  const busy = useBusy();
+
+  const choose = (file: File) =>
+    upload.mutate(file, {
+      // Claude reads the new resume right away if it can. Otherwise the Companies page offers to.
+      onSuccess: () => claude?.signed_in && !busy && read.mutate(),
+    });
+
   return (
     <Section
       title="Resume"
-      description="Attached to every email. Claude also reads it to find companies that fit you."
+      description="Attached to every email. Claude reads it to work out which companies fit you."
       action={added && <DoneChip label="Added" />}
     >
       <Button
@@ -141,7 +151,7 @@ function ResumeSection({ added }: { added: boolean }) {
           accept="application/pdf"
           onChange={(event) => {
             const file = event.target.files?.[0];
-            if (file) upload.mutate(file);
+            if (file) choose(file);
             event.target.value = "";
           }}
         />
@@ -155,7 +165,7 @@ function PreferencesSection({ view }: { view: SettingsView }) {
   const [blocked, setBlocked] = useState(view.settings.blocked_domains.join("\n"));
   const save = useChangeSettings(api.saveSettings);
 
-  const field = (name: "full_name" | "target_role" | "phone" | "link" | "model") => ({
+  const field = (name: "full_name" | "phone" | "link" | "model") => ({
     value: settings[name],
     onChange: (event: { target: { value: string } }) =>
       setSettings({ ...settings, [name]: event.target.value }),
@@ -169,12 +179,6 @@ function PreferencesSection({ view }: { view: SettingsView }) {
         }
       >
         <TextField label="Full name" required {...field("full_name")} />
-        <TextField
-          label="Role you want"
-          required
-          helperText="Such as Data Scientist. Used when a company has no matching opening."
-          {...field("target_role")}
-        />
         <TextField label="Phone" type="tel" {...field("phone")} />
         <TextField label="LinkedIn or website" {...field("link")} />
         <TextField

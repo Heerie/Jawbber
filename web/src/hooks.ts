@@ -8,6 +8,16 @@ export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: api
 /** Checked again whenever the user comes back to this page, since they sign in somewhere else. */
 export const useClaude = () => useQuery({ queryKey: ["claude"], queryFn: api.claude });
 
+/** How Claude reads the resume. A job that reads it updates this when it finishes. */
+export function useProfile() {
+  const client = useQueryClient();
+  const busy = useBusy();
+  useEffect(() => {
+    if (!busy) void client.invalidateQueries({ queryKey: ["profile"] });
+  }, [client, busy]);
+  return useQuery({ queryKey: ["profile"], queryFn: api.profile });
+}
+
 /** The background job, followed closely while it runs. */
 export const useJob = () =>
   useQuery({

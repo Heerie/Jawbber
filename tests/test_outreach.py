@@ -13,6 +13,7 @@ from jawbber.workspace import Settings
 
 
 def add_company(store: Store, name: str = "Acme", **details: str) -> Company:
+    details.setdefault("fit_role", "Data Scientist")
     company = store.add_company(name, f"{name.lower()}.com", **details)
     assert company
     return company
@@ -34,12 +35,19 @@ def statuses(store: Store) -> dict[str, EmailStatus]:
 
 def test_companies_with_openings_come_first(engine: Outreach, store: Store) -> None:
     add_company(store, "Alpha")
-    add_company(store, "Zeta", role="Vision Scientist")
+    add_company(store, "Zeta", opening="Vision Scientist")
     drafts = engine.plan(10)
     assert [draft.company for draft in drafts] == ["Zeta", "Alpha"]
     assert drafts[0].subject == "Application: Vision Scientist at Zeta"
     assert drafts[1].subject == "Application: Data Scientist at Alpha"
     assert drafts[0].body.startswith("Hello Zeta team,")
+
+
+def test_a_recruiter_can_be_asked_about_another_role(engine: Outreach, store: Store) -> None:
+    acme = add_company(store)
+    recruiter = store.save_contact(acme.id, "Asha Rao", ContactKind.RECRUITER, role="ML Engineer")
+    draft = engine.draft(recruiter.id)
+    assert draft and draft.subject == "ML Engineer at Acme: application from Asha Rao"
 
 
 def test_plan_limits_contacts_per_company_and_skips_unticked(

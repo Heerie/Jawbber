@@ -15,7 +15,7 @@ from jawbber.dashboard import Dashboard, build_dashboard
 from jawbber.errors import JawbberError
 from jawbber.gmail import Gmail
 from jawbber.jobs import Job, JobRunner, JobView
-from jawbber.models import City, Company, ContactKind, Draft, Search
+from jawbber.models import City, Company, ContactKind, Draft, Profile, Role, Search
 from jawbber.outreach import Outreach
 from jawbber.scout import Scout
 from jawbber.store import Store
@@ -54,14 +54,14 @@ class Services:
 
     def outreach(self) -> Outreach:
         settings = self.workspace.settings()
-        if not settings.full_name or not settings.target_role:
-            raise JawbberError("Add your name and the role you want in Settings first.")
+        if not settings.full_name:
+            raise JawbberError("Add your name in Settings first.")
         return Outreach(self.store, settings, self.gmail(), self.workspace.resume)
 
 
 class Setup(BaseModel):
     gmail: bool
-    profile: bool
+    name: bool
     resume: bool
 
 
@@ -85,6 +85,7 @@ class CompanyUpdate(BaseModel):
 class Recruiter(BaseModel):
     name: str = Field(min_length=2)
     company: str = Field(min_length=2)
+    role: Role
     domain: str = ""
 
 
@@ -128,7 +129,7 @@ def create_app(services: Services, port: int) -> FastAPI:
             settings=settings,
             setup=Setup(
                 gmail=bool(settings.gmail_address and GMAIL_APP_PASSWORD.get()),
-                profile=bool(settings.full_name and settings.target_role),
+                name=bool(settings.full_name),
                 resume=workspace.resume.exists(),
             ),
         )
@@ -166,6 +167,22 @@ def create_app(services: Services, port: int) -> FastAPI:
         workspace.save_resume(pdf)
         return get_settings()
 
+    # The resume, as Claude reads it
+
+    @app.get("/api/profile")
+    def get_profile() -> Profile | None:
+        return workspace.profile()
+
+    @app.put("/api/profile")
+    def put_profile(profile: Profile) -> Profile:
+        workspace.save_profile(profile)
+        return profile
+
+    @app.post("/api/profile", status_code=202)
+    def read_resume() -> JobView:
+        scout = services.scout()
+        return jobs.start("Reading your resume", scout.read_resume).view()
+
     # Companies and people
 
     @app.get("/api/dashboard")
@@ -196,7 +213,9 @@ def create_app(services: Services, port: int) -> FastAPI:
             raise JawbberError("Enter the recruiter's name in Latin letters.")
         outreach = services.outreach()
         company = _company_for(recruiter)
-        contact = store.save_contact(company.id, recruiter.name.strip(), ContactKind.RECRUITER)
+        contact = store.save_contact(
+            company.id, recruiter.name.strip(), ContactKind.RECRUITER, role=recruiter.role
+        )
         draft = outreach.draft(contact.id)
         if draft is None:
             raise JawbberError(

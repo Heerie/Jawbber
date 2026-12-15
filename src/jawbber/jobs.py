@@ -65,7 +65,7 @@ class JobRunner:
         self._lock = threading.Lock()
         self.current: Job | None = None
 
-    def start(self, label: str, work: Callable[[Job], None]) -> Job:
+    def start(self, label: str, work: Callable[[Job], object]) -> Job:
         with self._lock:
             if self.current and self.current.running:
                 raise JawbberError(f"Wait for this to finish first: {self.current.label}.")
@@ -81,7 +81,7 @@ class JobRunner:
             else:
                 self.current = None
 
-    def _run(self, job: Job, work: Callable[[Job], None]) -> None:
+    def _run(self, job: Job, work: Callable[[Job], object]) -> None:
         try:
             work(job)
         except JobStopped:

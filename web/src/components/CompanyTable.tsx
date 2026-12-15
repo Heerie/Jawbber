@@ -33,8 +33,8 @@ export function CompanyTable({ companies }: { companies: Company[] }) {
 
   const waiting = companies.filter((company) => company.included && !company.researched).length;
   const wanted = filter.trim().toLowerCase();
-  const visible = companies.filter(({ name, city, sector, role }) =>
-    `${name} ${city} ${sector} ${role}`.toLowerCase().includes(wanted),
+  const visible = companies.filter(({ name, city, sector, opening, fit_role }) =>
+    `${name} ${city} ${sector} ${opening} ${fit_role}`.toLowerCase().includes(wanted),
   );
 
   return (
@@ -75,7 +75,7 @@ export function CompanyTable({ companies }: { companies: Company[] }) {
             <TableRow>
               <TableCell padding="checkbox">Email</TableCell>
               <TableCell>Company</TableCell>
-              <TableCell>Opening</TableCell>
+              <TableCell>Role</TableCell>
               <TableCell>City</TableCell>
               <TableCell align="right">Contacts</TableCell>
               <TableCell>Status</TableCell>
@@ -122,11 +122,14 @@ function CompanyRow({ company }: { company: Company }) {
           </Typography>
         </TableCell>
         <TableCell>
-          {company.role_url ? (
-            <ExternalLink href={company.role_url}>{company.role}</ExternalLink>
+          {company.opening_url ? (
+            <ExternalLink href={company.opening_url}>{company.opening}</ExternalLink>
           ) : (
-            company.role || "None listed"
+            company.opening || company.fit_role
           )}
+          <Typography variant="body2" color="textSecondary">
+            {company.opening ? "Open now" : "No opening listed"}
+          </Typography>
         </TableCell>
         <TableCell>{company.city}</TableCell>
         <TableCell align="right">{company.contacts.length}</TableCell>

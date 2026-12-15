@@ -40,7 +40,7 @@ def client(services: FakeServices) -> TestClient:
 
 def set_up(client: TestClient) -> None:
     settings = client.get("/api/settings").json()["settings"]
-    settings |= {"full_name": "Asha Rao", "target_role": "Data Scientist"}
+    settings["full_name"] = "Asha Rao"
     assert client.put("/api/settings", json=settings).status_code == 200
     assert client.put("/api/resume", content=b"%PDF-1.7").status_code == 200
 
@@ -79,12 +79,12 @@ def test_setup_is_reported(
 ) -> None:
     monkeypatch.setattr(api, "Gmail", lambda *_: gmail)
     setup = client.get("/api/settings").json()["setup"]
-    assert setup == {"gmail": False, "profile": False, "resume": False}
+    assert setup == {"gmail": False, "name": False, "resume": False}
 
     set_up(client)
     account = {"address": "me@gmail.com", "app_password": "abcd efgh"}
     view = client.put("/api/gmail", json=account).json()
-    assert view["setup"] == {"gmail": True, "profile": True, "resume": True}
+    assert view["setup"] == {"gmail": True, "name": True, "resume": True}
     assert "abcd" not in client.get("/api/settings").text
 
 
@@ -101,20 +101,30 @@ def test_settings_are_checked(client: TestClient) -> None:
 
 def test_searches_only_cover_the_listed_cities(client: TestClient) -> None:
     assert "Delhi NCR" in client.get("/api/settings").json()["cities"]
-    search = {"prompt": "Data science jobs", "cities": ["Pune", "London"]}
+    search = {"roles": ["Data Scientist"], "cities": ["Pune", "London"]}
+    assert client.post("/api/searches", json=search).status_code == 422
+    search = {"roles": [], "cities": ["Pune"]}
     assert client.post("/api/searches", json=search).status_code == 422
 
 
 def test_searching_needs_a_claude_account(client: TestClient) -> None:
     assert client.get("/api/claude").json()["signed_in"] is False
-    response = client.post("/api/searches", json={"prompt": "Data science jobs"})
+    response = client.post("/api/searches", json={"roles": ["Data Scientist"]})
     assert (response.status_code, "Connect Claude" in response.json()["detail"]) == (400, True)
+
+
+def test_resume_reading_can_be_corrected(client: TestClient) -> None:
+    assert client.get("/api/profile").json() is None
+    profile = {"summary": "Builds vision models.", "roles": ["Data Scientist"]}
+    assert client.put("/api/profile", json=profile).json() == profile
+    assert client.get("/api/profile").json() == profile
+    assert client.put("/api/profile", json={"summary": ""}).status_code == 422
 
 
 def test_review_then_send(client: TestClient, services: FakeServices, gmail: FakeGmail) -> None:
     gmail.exists = {"careers@acme.com"}
     services.store.add_company("Acme", "acme.com")
-    assert client.get("/api/drafts").status_code == 400  # Name and role are missing.
+    assert client.get("/api/drafts").status_code == 400  # The name is missing.
 
     set_up(client)
     [draft] = client.get("/api/drafts").json()
@@ -133,9 +143,10 @@ def test_review_then_send(client: TestClient, services: FakeServices, gmail: Fak
 
 def test_recruiters_at_a_known_domain(client: TestClient, services: FakeServices) -> None:
     set_up(client)
-    recruiter = {"name": "Priya Nair", "company": "Acme", "domain": "acme.com"}
+    recruiter = {"name": "Priya Nair", "company": "Acme", "role": "Analyst", "domain": "acme.com"}
     draft = client.post("/api/recruiters", json=recruiter).json()
     assert draft["address"] == "priya@acme.com"
+    assert draft["subject"].startswith("Analyst at Acme")
     assert client.get("/api/drafts").json() == []  # Batches leave recruiters' companies out.
 
 
@@ -143,6 +154,6 @@ def test_blocked_companies_cannot_be_added(client: TestClient) -> None:
     set_up(client)
     settings = client.get("/api/settings").json()["settings"]
     client.put("/api/settings", json=settings | {"blocked_domains": ["boss.com"]})
-    recruiter = {"name": "Priya Nair", "company": "Boss", "domain": "boss.com"}
+    recruiter = {"name": "Priya Nair", "company": "Boss", "role": "Analyst", "domain": "boss.com"}
     response = client.post("/api/recruiters", json=recruiter)
     assert (response.status_code, "never-contact" in response.json()["detail"]) == (400, True)
