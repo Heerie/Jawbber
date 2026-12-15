@@ -9,6 +9,7 @@ import pytest
 
 from jawbber.errors import JawbberError
 from jawbber.jobs import Job
+from jawbber.models import City, Search
 from jawbber.scout import Scout, claude_client, verify
 from jawbber.store import Store
 
@@ -71,11 +72,14 @@ def scout_with(store: Store, claude: FakeClaude) -> Scout:
     return Scout(store, client_for(claude), "claude-opus-5-5", blocked_domains=["boss.com"])
 
 
-def company(name: str, domain: str, role_url: str = "") -> dict[str, str]:
+SEARCH = Search(prompt="Space jobs", cities=[City.PUNE], limit=5)
+
+
+def company(name: str, domain: str, role_url: str = "", city: City = City.PUNE) -> dict[str, str]:
     return {
         "name": name,
         "domain": domain,
-        "city": "Pune",
+        "city": city,
         "sector": "Space tech",
         "role": "Data Scientist",
         "role_url": role_url,
@@ -91,19 +95,20 @@ def test_saves_companies_and_explains_rejections(store: Store, tmp_path: Path) -
             company("Acme again", "acme.com"),
             company("My boss", "boss.com"),
             company("No mail", "no-mail.com"),
+            company("Elsewhere", "elsewhere.com", city=City.MUMBAI),
         ),
         message([{"type": "text", "text": "Done."}]),
     )
     resume = tmp_path / "resume.pdf"
     resume.write_bytes(b"%PDF-1.7")
     job = Job("test")
-    scout_with(store, claude).find_companies("Space jobs in Pune", 5, resume, job)
+    scout_with(store, claude).find_companies(SEARCH, resume, job)
 
     [saved] = store.companies()
     assert (saved.name, saved.domain, saved.role_url) == ("Acme", "acme.com", "")
     assert [contact.name for contact in store.contacts()] == ["Hiring team"]
     assert (job.done, job.total) == (1, 5)
-    assert store.last_search() == "Space jobs in Pune"
+    assert store.last_search() == SEARCH
     assert store.claude_cost() == pytest.approx(2 * (0.40 + 0.02 + 0.02))
 
     results = claude.tool_results(1)
@@ -111,21 +116,38 @@ def test_saves_companies_and_explains_rejections(store: Store, tmp_path: Path) -
     assert "Already saved" in results[1]
     assert "doesn't want to contact" in results[2]
     assert "doesn't receive email" in results[3]
+    assert "office in Pune" in results[4]
 
 
 def test_request_has_the_resume_search_tool_and_strict_schema(store: Store, tmp_path: Path) -> None:
     claude = FakeClaude(message([{"type": "text", "text": "Nothing found."}]))
     resume = tmp_path / "resume.pdf"
     resume.write_bytes(b"%PDF-1.7")
-    scout_with(store, claude).find_companies("Space jobs in Pune", 5, resume, Job("test"))
+    scout_with(store, claude).find_companies(SEARCH, resume, Job("test"))
 
     [request] = claude.requests
     assert request["model"] == "claude-opus-5-5"
-    assert request["messages"][0]["content"][0]["type"] == "document"
+    document, prompt = request["messages"][0]["content"]
+    assert document["type"] == "document"
+    assert "these cities, and any opening has to be based there: Pune." in prompt["text"]
     search, save = request["tools"]
     assert search["type"] == "web_search_20260318"
     assert save["strict"] is True
     assert save["input_schema"]["additionalProperties"] is False
+
+
+def test_no_cities_means_all_of_them(store: Store, tmp_path: Path) -> None:
+    claude = FakeClaude(
+        tool_calls(
+            "save_company",
+            company("Acme", "acme.com", city=City.KOLKATA),
+            company("Zeta", "zeta.com", city=City.DELHI_NCR),
+        ),
+        message([]),
+    )
+    search = Search(prompt="Space jobs")
+    scout_with(store, claude).find_companies(search, tmp_path / "none.pdf", Job("test"))
+    assert [saved.city for saved in store.companies()] == ["Kolkata", "Delhi NCR"]
 
 
 def test_only_saves_published_addresses_at_the_company(store: Store) -> None:

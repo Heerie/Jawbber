@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from jawbber.models import Company, Contact, ContactKind, Email, EmailStatus, Reply
+from jawbber.models import Company, Contact, ContactKind, Email, EmailStatus, Reply, Search
 
 HIRING_TEAM = "Hiring team"
 
@@ -54,10 +54,13 @@ CREATE TABLE IF NOT EXISTS patterns (
     domain  TEXT PRIMARY KEY,
     pattern TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS claude_runs (
+CREATE TABLE IF NOT EXISTS searches (
     id     INTEGER PRIMARY KEY,
-    prompt TEXT NOT NULL,
-    cost   REAL NOT NULL
+    search TEXT NOT NULL  -- JSON
+);
+CREATE TABLE IF NOT EXISTS claude_runs (
+    id   INTEGER PRIMARY KEY,
+    cost REAL NOT NULL
 );
 """
 
@@ -204,19 +207,21 @@ class Store:
                 (domain, pattern),
             )
 
-    # Claude usage
+    # Searches and what they cost
 
-    def add_claude_run(self, prompt: str, cost: float) -> None:
+    def add_search(self, search: Search) -> None:
         with self._connect() as db:
-            db.execute("INSERT INTO claude_runs (prompt, cost) VALUES (?, ?)", (prompt, cost))
+            db.execute("INSERT INTO searches (search) VALUES (?)", (search.model_dump_json(),))
+
+    def last_search(self) -> Search | None:
+        with self._connect() as db:
+            row = db.execute("SELECT search FROM searches ORDER BY id DESC LIMIT 1").fetchone()
+            return Search.model_validate_json(row["search"]) if row else None
+
+    def add_claude_run(self, cost: float) -> None:
+        with self._connect() as db:
+            db.execute("INSERT INTO claude_runs (cost) VALUES (?)", (cost,))
 
     def claude_cost(self) -> float:
         with self._connect() as db:
             return float(db.execute("SELECT TOTAL(cost) FROM claude_runs").fetchone()[0])
-
-    def last_search(self) -> str:
-        with self._connect() as db:
-            row = db.execute(
-                "SELECT prompt FROM claude_runs WHERE prompt != '' ORDER BY id DESC LIMIT 1"
-            ).fetchone()
-            return row["prompt"] if row else ""

@@ -10,7 +10,8 @@ It runs on your computer, with your own Claude and Gmail accounts.
 ## What it does
 
 1. **Finds companies.** Claude searches the web for companies that match your description and your
-   resume, with current openings first.
+   resume, with current openings first. Choose which cities to search: Ahmedabad, Bengaluru, Chennai,
+   Delhi NCR, Hyderabad, Kolkata, Mumbai and Pune for now.
 2. **Finds people.** For the companies you keep, Claude looks up founders, executives, recruiters
    and any published address for applications.
 3. **Emails them.** You review every email before it goes out. Most people's addresses aren't
@@ -84,6 +85,8 @@ npm install
 npm run dev      # Live preview
 npm run build    # Update src/jawbber/static
 ```
+
+To search in more cities, add them to `City` in `models.py`. The dashboard picks them up from there.
 
 | Module | What it does |
 | --- | --- |

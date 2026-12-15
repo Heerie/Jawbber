@@ -14,7 +14,7 @@ from jawbber.dashboard import Dashboard, build_dashboard
 from jawbber.errors import JawbberError
 from jawbber.gmail import Gmail
 from jawbber.jobs import Job, JobRunner, JobView
-from jawbber.models import Company, ContactKind, Draft
+from jawbber.models import City, Company, ContactKind, Draft, Search
 from jawbber.outreach import Outreach
 from jawbber.scout import PRICES, Scout, claude_client, verify
 from jawbber.store import Store
@@ -65,6 +65,7 @@ class Setup(BaseModel):
 class SettingsView(BaseModel):
     settings: Settings
     setup: Setup
+    cities: list[City] = list(City)
     models: list[str] = list(PRICES)
     placeholders: tuple[str, ...] = PLACEHOLDERS
 
@@ -76,11 +77,6 @@ class ClaudeAccount(BaseModel):
 class GmailAccount(BaseModel):
     address: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
     app_password: str = Field(min_length=1)
-
-
-class Search(BaseModel):
-    prompt: str = Field(min_length=10, max_length=2000)
-    limit: int = Field(default=20, ge=1, le=50)
 
 
 class CompanyUpdate(BaseModel):
@@ -187,7 +183,7 @@ def create_app(services: Services, port: int) -> FastAPI:
         scout, resume = services.scout(), workspace.resume
 
         def work(job: Job) -> None:
-            scout.find_companies(search.prompt, search.limit, resume, job)
+            scout.find_companies(search, resume, job)
 
         return jobs.start("Finding companies", work).view()
 

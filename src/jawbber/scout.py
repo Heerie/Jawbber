@@ -20,7 +20,7 @@ from anthropic.types.beta import BetaContentBlockParam, BetaUsage
 from jawbber import addresses
 from jawbber.errors import JawbberError
 from jawbber.jobs import Job
-from jawbber.models import Company, ContactKind
+from jawbber.models import City, Company, ContactKind, Search
 from jawbber.store import HIRING_TEAM, Store
 
 
@@ -76,27 +76,32 @@ class Scout:
         self._model = model
         self._blocked = blocked_domains
 
-    def find_companies(self, search: str, limit: int, resume: Path, job: Job) -> None:
-        job.total = limit
+    def find_companies(self, search: Search, resume: Path, job: Job) -> None:
+        self._store.add_search(search)
+        job.total = search.limit
+        cities = search.cities or list(City)
         known = ", ".join(company.name for company in self._store.companies()) or "none"
 
         @beta_tool(strict=True)
         def save_company(
-            name: str, domain: str, city: str, sector: str, role: str, role_url: str, reason: str
+            name: str, domain: str, city: City, sector: str, role: str, role_url: str, reason: str
         ) -> str:
             """Save one company that fits the search.
 
             Args:
                 name: The name people know the company by.
                 domain: The domain its staff use for email, such as example.com.
-                city: The city of the office that fits the search.
+                city: The city of the office that fits the search. Suburbs count as their city:
+                    Gurugram and Noida are in Delhi NCR, Navi Mumbai and Thane are in Mumbai.
                 sector: What the company does, in two to four words.
                 role: The title of a current opening that fits. Empty if you didn't find one.
                 role_url: The page that lists the opening. Empty if you didn't find one.
                 reason: Why it fits the search, in one short sentence.
             """
-            if job.done >= limit:
+            if job.done >= search.limit:
                 return "That's enough companies. Stop here."
+            if city not in cities:
+                return f"Only companies with an office in {', '.join(cities)} can be saved."
             host, problem = self._check_domain(domain)
             if not host:
                 return problem
@@ -116,11 +121,14 @@ class Scout:
             return "Saved."
 
         prompt = f"""\
-Find {limit} companies for this job search:
+Find {search.limit} companies for this job search:
 
 <search>
-{search}
+{search.prompt}
 </search>
+
+Each one needs an office in one of these cities, and any opening has to be based there: \
+{", ".join(cities)}.
 
 Put companies with a current opening that fits first. Then add companies that plausibly hire for \
 this kind of work, even if nothing is listed today. Check that each one is still operating.
@@ -131,7 +139,7 @@ Call save_company for each company as soon as you have checked it."""
         content: list[BetaContentBlockParam] = [{"type": "text", "text": prompt}]
         if resume.exists():
             content.insert(0, _pdf(resume))
-        self._research(content, save_company, job, search=search)
+        self._research(content, save_company, job)
 
     def find_people(self, companies: list[Company], job: Job) -> None:
         """Look up who to write to at each company, a few companies at a time."""
@@ -228,7 +236,6 @@ Only save people a source shows in that job today. Call save_person for each one
         content: list[BetaContentBlockParam],
         save: BetaFunctionTool[Callable[..., str]],
         job: Job,
-        search: str = "",
     ) -> None:
         """Let Claude search until it has nothing more to save, the job stops or it hits a limit."""
         cost = 0.0
@@ -254,7 +261,7 @@ Only save people a source shows in that job today. Call save_person for each one
                         runner.close()
                         return
         finally:
-            self._store.add_claude_run(search, cost)
+            self._store.add_claude_run(cost)
 
 
 def _cost(usage: BetaUsage, price: Price) -> float:

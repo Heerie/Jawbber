@@ -2,7 +2,28 @@
 
 from enum import StrEnum
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+
+class City(StrEnum):
+    """Where a search can look: India's eight metropolitan cities, for now."""
+
+    AHMEDABAD = "Ahmedabad"
+    BENGALURU = "Bengaluru"
+    CHENNAI = "Chennai"
+    DELHI_NCR = "Delhi NCR"
+    HYDERABAD = "Hyderabad"
+    KOLKATA = "Kolkata"
+    MUMBAI = "Mumbai"
+    PUNE = "Pune"
+
+
+class Search(BaseModel):
+    """The job someone wants. No cities means any of them."""
+
+    prompt: str = Field(min_length=10, max_length=2000)
+    cities: list[City] = []
+    limit: int = Field(default=20, ge=1, le=50)
 
 
 class ContactKind(StrEnum):

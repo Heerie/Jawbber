@@ -93,6 +93,12 @@ def test_settings_are_checked(client: TestClient) -> None:
     assert client.put("/api/resume", content=b"not a pdf").status_code == 400
 
 
+def test_searches_only_cover_the_listed_cities(client: TestClient) -> None:
+    assert "Delhi NCR" in client.get("/api/settings").json()["cities"]
+    search = {"prompt": "Data science jobs", "cities": ["Pune", "London"]}
+    assert client.post("/api/searches", json=search).status_code == 422
+
+
 def test_review_then_send(client: TestClient, services: FakeServices, gmail: FakeGmail) -> None:
     gmail.exists = {"careers@acme.com"}
     services.store.add_company("Acme", "acme.com")

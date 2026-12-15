@@ -47,11 +47,18 @@ export interface Reply {
   automatic: boolean;
 }
 
+export interface Search {
+  prompt: string;
+  /** Empty means every city. */
+  cities: string[];
+  limit: number;
+}
+
 export interface Dashboard {
   companies: Company[];
   emails: Email[];
   replies: Reply[];
-  last_search: string;
+  last_search: Search | null;
   claude_cost: number;
 }
 
@@ -100,6 +107,7 @@ export interface Setup {
 export interface SettingsView {
   settings: Settings;
   setup: Setup;
+  cities: string[];
   models: string[];
   placeholders: string[];
 }
@@ -140,8 +148,7 @@ export const api = {
     request<SettingsView>("PUT", "/gmail", account),
   uploadResume: (pdf: File) => request<SettingsView>("PUT", "/resume", pdf),
 
-  findCompanies: (search: { prompt: string; limit: number }) =>
-    request<Job>("POST", "/searches", search),
+  findCompanies: (search: Search) => request<Job>("POST", "/searches", search),
   findPeople: () => request<Job>("POST", "/people"),
   includeCompany: ({ id, included }: { id: number; included: boolean }) =>
     request<void>("PATCH", `/companies/${id}`, { included }),

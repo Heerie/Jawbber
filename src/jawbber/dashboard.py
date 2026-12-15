@@ -4,7 +4,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel
 
-from jawbber.models import Company, Contact, Email, EmailStatus, Reply
+from jawbber.models import Company, Contact, Email, EmailStatus, Reply, Search
 from jawbber.store import Store
 
 
@@ -41,7 +41,7 @@ class Dashboard(BaseModel):
     companies: list[CompanyView]
     emails: list[EmailView]
     replies: list[ReplyView]
-    last_search: str
+    last_search: Search | None
     claude_cost: float
 
 
