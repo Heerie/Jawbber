@@ -2,6 +2,7 @@
 
 import logging
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
 
@@ -23,6 +24,8 @@ class JobView(BaseModel):
     total: int
     log: list[str]
     error: str
+    cooldown: int  # Seconds until the next step, while the job is pausing on purpose.
+    seconds_left: int | None  # An estimate, for jobs that pace themselves.
 
 
 class Job:
@@ -32,8 +35,10 @@ class Job:
         self.done = 0
         self.total = 0
         self.error = ""
+        self.pace = 0.0  # Typical seconds between steps, for the estimate. 0 means unknown.
         self._log: deque[str] = deque(maxlen=100)
         self._stop = threading.Event()
+        self._resumes_at = 0.0
 
     @property
     def stopped(self) -> bool:
@@ -46,10 +51,19 @@ class Job:
         """Pause. Returns True, right away, if the job is stopped."""
         return self._stop.wait(seconds)
 
+    def cool_down(self, seconds: float) -> bool:
+        """Pause, and show people how long for. Returns True, right away, if the job is stopped."""
+        self._resumes_at = time.monotonic() + seconds
+        try:
+            return self.wait(seconds)
+        finally:
+            self._resumes_at = 0.0
+
     def log(self, message: str) -> None:
         self._log.append(message)
 
     def view(self) -> JobView:
+        cooldown = max(self._resumes_at - time.monotonic(), 0)
         return JobView(
             label=self.label,
             running=self.running,
@@ -57,6 +71,10 @@ class Job:
             total=self.total,
             log=list(self._log),
             error=self.error,
+            cooldown=round(cooldown),
+            seconds_left=round(cooldown + max(self.total - self.done - 1, 0) * self.pace)
+            if self.pace and self.running
+            else None,
         )
 
 

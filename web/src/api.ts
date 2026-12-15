@@ -88,6 +88,10 @@ export interface Job {
   total: number;
   log: string[];
   error: string;
+  /** Seconds until the next step, while it pauses on purpose. */
+  cooldown: number;
+  /** An estimate, for jobs that pace themselves. */
+  seconds_left: number | null;
 }
 
 export interface Template {
@@ -126,6 +130,8 @@ export interface SettingsView {
   cities: string[];
   models: string[];
   placeholders: string[];
+  /** The shortest and longest pause between emails. */
+  pause_seconds: [number, number];
 }
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -167,7 +173,7 @@ export const api = {
   readResume: () => request<Job>("POST", "/profile"),
   correctProfile: (profile: Profile) => request<Profile>("PUT", "/profile", profile),
 
-  findCompanies: (search: Search) => request<Job>("POST", "/searches", search),
+  findOpenings: (search: Search) => request<Job>("POST", "/searches", search),
   findPeople: () => request<Job>("POST", "/people"),
   includeCompany: ({ id, included }: { id: number; included: boolean }) =>
     request<void>("PATCH", `/companies/${id}`, { included }),

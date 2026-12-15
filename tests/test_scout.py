@@ -10,7 +10,7 @@ import pytest
 from jawbber.claude import Account, Claude
 from jawbber.errors import JawbberError
 from jawbber.jobs import Job, JobStopped
-from jawbber.models import City, Search
+from jawbber.models import City, Profile, Search
 from jawbber.scout import Scout
 from jawbber.store import Store
 from jawbber.workspace import Workspace
@@ -158,6 +158,19 @@ def test_claude_gets_only_the_tools_it_needs(setup: Setup) -> None:
     tools = [call["options"][call["options"].index("--tools") + 1] for call in setup.calls]
     assert tools == ["Read", "WebSearch,WebFetch"]
     assert all("--safe-mode" in call["options"] for call in setup.calls)
+
+
+def test_finding_openings_needs_a_resume_and_looks_up_people(setup: Setup) -> None:
+    with pytest.raises(JawbberError, match="Upload your resume"):
+        setup.scout.find_openings(SEARCH, Job("test"))
+
+    setup.workspace.save_resume(b"%PDF-1.7")
+    setup.workspace.save_profile(Profile(summary="Vision work."))
+    setup.script(companies("Acme"), companies(), {"people": [person("Asha Rao")]})
+    job = Job("Finding companies")
+    setup.scout.find_openings(SEARCH, job)
+    assert [contact.name for contact in setup.store.contacts()] == ["Hiring team", "Asha Rao"]
+    assert (job.label, job.done, job.total) == ("Finding people", 1, 1)
 
 
 def test_reads_the_resume_once(setup: Setup) -> None:

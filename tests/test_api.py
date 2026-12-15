@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 
 import pytest
-from conftest import FakeGmail
+from conftest import TEMPLATES, FakeGmail
 from fastapi.testclient import TestClient
 
 from jawbber import api
@@ -41,6 +41,7 @@ def client(services: FakeServices) -> TestClient:
 def set_up(client: TestClient) -> None:
     settings = client.get("/api/settings").json()["settings"]
     settings["full_name"] = "Asha Rao"
+    settings["templates"] = {kind: template.model_dump() for kind, template in TEMPLATES.items()}
     assert client.put("/api/settings", json=settings).status_code == 200
     assert client.put("/api/resume", content=b"%PDF-1.7").status_code == 200
 
@@ -107,9 +108,14 @@ def test_searches_only_cover_the_listed_cities(client: TestClient) -> None:
     assert client.post("/api/searches", json=search).status_code == 422
 
 
-def test_searching_needs_a_claude_account(client: TestClient) -> None:
+def test_searching_needs_a_resume_and_a_claude_account(client: TestClient) -> None:
     assert client.get("/api/claude").json()["signed_in"] is False
-    response = client.post("/api/searches", json={"roles": ["Data Scientist"]})
+    search = {"roles": ["Data Scientist"]}
+    response = client.post("/api/searches", json=search)
+    assert (response.status_code, "Upload your resume" in response.json()["detail"]) == (400, True)
+
+    client.put("/api/resume", content=b"%PDF-1.7")
+    response = client.post("/api/searches", json=search)
     assert (response.status_code, "Connect Claude" in response.json()["detail"]) == (400, True)
 
 
@@ -157,3 +163,7 @@ def test_blocked_companies_cannot_be_added(client: TestClient) -> None:
     recruiter = {"name": "Priya Nair", "company": "Boss", "role": "Analyst", "domain": "boss.com"}
     response = client.post("/api/recruiters", json=recruiter)
     assert (response.status_code, "never-contact" in response.json()["detail"]) == (400, True)
+
+
+def test_sending_reports_the_cooldown(client: TestClient) -> None:
+    assert client.get("/api/settings").json()["pause_seconds"] == [45, 120]

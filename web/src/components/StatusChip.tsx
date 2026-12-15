@@ -1,19 +1,28 @@
-import CheckIcon from "@mui/icons-material/Check";
-import ErrorOutlinedIcon from "@mui/icons-material/ErrorOutlined";
-import ReplyIcon from "@mui/icons-material/Reply";
-import ScheduleIcon from "@mui/icons-material/Schedule";
-import Chip, { type ChipProps } from "@mui/material/Chip";
+import Chip from "@mui/material/Chip";
 
 import type { Status } from "../api";
+import { tone } from "../theme";
 
-const LOOKS: Record<Status, Pick<ChipProps, "label" | "color" | "icon">> = {
-  replied: { label: "Replied", color: "secondary", icon: <ReplyIcon /> },
-  delivered: { label: "Delivered", color: "success", icon: <CheckIcon /> },
-  sent: { label: "Sent", color: "info", icon: <ScheduleIcon /> },
-  bounced: { label: "Bounced", color: "error", icon: <ErrorOutlinedIcon /> },
-  new: { label: "Not emailed" },
+const LOOKS: Record<Status, { label: string; color: string }> = {
+  replied: { label: "Replied", color: tone.purple },
+  delivered: { label: "Delivered", color: tone.green },
+  sent: { label: "Sent", color: tone.primary },
+  bounced: { label: "Bounced", color: tone.red },
+  new: { label: "Not emailed", color: tone.textVariant },
 };
 
+/** Tonal, so the colour reads as a state, and the label always says it in words. */
 export function StatusChip({ status }: { status: Status }) {
-  return <Chip size="small" variant="outlined" {...LOOKS[status]} />;
+  const { label, color } = LOOKS[status];
+  return (
+    <Chip
+      size="small"
+      label={label}
+      sx={{
+        color,
+        bgcolor: status === "new" ? "transparent" : `color-mix(in srgb, ${color} 14%, transparent)`,
+        border: status === "new" ? `1px solid ${tone.outlineVariant}` : "none",
+      }}
+    />
+  );
 }

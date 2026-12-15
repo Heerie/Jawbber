@@ -8,9 +8,21 @@ from keyring.backend import KeyringBackend
 
 from jawbber import addresses, outreach
 from jawbber.gmail import Attachment, Gmail, Message
+from jawbber.models import ContactKind
 from jawbber.outreach import Outreach
 from jawbber.store import Store
+from jawbber.templates import Template
 from jawbber.workspace import Settings
+
+TEMPLATES = {
+    ContactKind.LEADER: Template(subject="{role} at {company}?", body="Hi {first_name},\n\nHello."),
+    ContactKind.HIRING: Template(
+        subject="Application: {role} at {company}", body="Hello {first_name},\n\nHello."
+    ),
+    ContactKind.RECRUITER: Template(
+        subject="{role} at {company}: application from {sender_name}", body="Hi {first_name}"
+    ),
+}
 
 
 class MemoryKeyring(KeyringBackend):
@@ -61,8 +73,9 @@ def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
     keyring.set_keyring(MemoryKeyring())
     monkeypatch.delenv("JAWBBER_GMAIL_APP_PASSWORD", raising=False)
     monkeypatch.setattr(addresses, "accepts_mail", lambda domain: domain != "no-mail.com")
-    monkeypatch.setattr(outreach, "_PAUSE_SECONDS", (0, 0))
+    monkeypatch.setattr(outreach, "PAUSE_SECONDS", (0, 0))
     monkeypatch.setattr(outreach, "_SAMPLE_PAUSE_SECONDS", 0)
+    monkeypatch.setattr(outreach, "_BOUNCE_SECONDS", 0)
 
 
 @pytest.fixture
@@ -72,7 +85,7 @@ def store(tmp_path: Path) -> Store:
 
 @pytest.fixture
 def settings() -> Settings:
-    return Settings(full_name="Asha Rao")
+    return Settings(full_name="Asha Rao", templates=TEMPLATES)
 
 
 @pytest.fixture

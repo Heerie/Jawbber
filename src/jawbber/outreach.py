@@ -20,8 +20,14 @@ from jawbber.workspace import Settings
 
 _MAX_GUESSES = 4  # Per contact. Recruiters are looked up by hand, so every guess is tried.
 _CONTACTS_PER_COMPANY = 2  # Per batch, so a company isn't emailed all at once.
-_PAUSE_SECONDS = (45, 120)  # Between emails, like a person sending them.
+PAUSE_SECONDS = (45, 120)  # Between emails, like a person sending them.
 _SAMPLE_PAUSE_SECONDS = 3
+_BOUNCE_SECONDS = 20  # Most mail servers reject an unknown address within seconds.
+_RECIPIENTS = {
+    ContactKind.LEADER: "leaders",
+    ContactKind.HIRING: "hiring teams",
+    ContactKind.RECRUITER: "recruiters",
+}
 _BOUNCE_WINDOW = timedelta(hours=1)  # No bounce by then counts as delivered.
 
 
@@ -67,10 +73,11 @@ class Outreach:
         """Email these contacts one by one, retrying at the next address whenever one bounces."""
         queue = deque(contact_ids)
         job.total = len(queue)
+        job.pace = sum(PAUSE_SECONDS) / 2
         while queue and not job.stopped:
             if not self._left_today(_History(self._store)):
                 job.log("Reached today's limit. Send the rest tomorrow.")
-                return
+                break
             draft = self.draft(queue.popleft())
             job.done += 1
             if draft is None:
@@ -78,13 +85,16 @@ class Outreach:
             self._send(draft, draft.address, draft.subject)
             self._store.add_email(draft.contact_id, draft.address, draft.pattern, draft.subject)
             job.log(f"Sent to {draft.address}")
-            if job.wait(random.uniform(*_PAUSE_SECONDS)):
+            # Between emails, pause like a person would. After the last, wait just for bounces.
+            if job.cool_down(random.uniform(*PAUSE_SECONDS) if queue else _BOUNCE_SECONDS):
                 return
             for email in self.settle():
                 job.log(f"{email.address} doesn't exist")
                 if email.contact_id in contact_ids and self.draft(email.contact_id):
                     queue.append(email.contact_id)
                     job.total += 1
+        if not job.stopped:
+            self.check_inbox(job)
 
     def send_samples(self, contact_ids: list[int], job: Job) -> None:
         """Send these emails to the user instead, to show exactly what would go out."""
@@ -96,7 +106,7 @@ class Outreach:
                 )
                 job.log(f"Sent you the email for {draft.address}")
             job.done += 1
-            if job.wait(_SAMPLE_PAUSE_SECONDS):
+            if job.cool_down(_SAMPLE_PAUSE_SECONDS):
                 return
 
     def check_inbox(self, job: Job) -> None:
@@ -177,8 +187,13 @@ class Outreach:
         if guess is None:
             return None
 
+        template = self._settings.templates[contact.kind]
+        if not template.written:
+            raise JawbberError(
+                f"Write your email to {_RECIPIENTS[contact.kind]} in Templates first."
+            )
         shared = contact.name == HIRING_TEAM
-        subject, body = self._settings.templates[contact.kind].render(
+        subject, body = template.render(
             {
                 "first_name": f"{company.name} team" if shared else name_parts(contact.name)[0],
                 "company": company.name,

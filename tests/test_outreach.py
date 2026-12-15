@@ -4,11 +4,13 @@ import pytest
 from conftest import FakeGmail
 
 from jawbber import outreach
+from jawbber.errors import JawbberError
 from jawbber.gmail import Message
 from jawbber.jobs import Job
 from jawbber.models import Company, Contact, ContactKind, EmailStatus
 from jawbber.outreach import Outreach
 from jawbber.store import Store
+from jawbber.templates import Template
 from jawbber.workspace import Settings
 
 
@@ -48,6 +50,30 @@ def test_a_recruiter_can_be_asked_about_another_role(engine: Outreach, store: St
     recruiter = store.save_contact(acme.id, "Asha Rao", ContactKind.RECRUITER, role="ML Engineer")
     draft = engine.draft(recruiter.id)
     assert draft and draft.subject == "ML Engineer at Acme: application from Asha Rao"
+
+
+def test_nothing_is_sent_until_the_email_is_written(
+    engine: Outreach, store: Store, settings: Settings
+) -> None:
+    add_leader(store, add_company(store))
+    settings.templates = {**settings.templates, ContactKind.HIRING: Template(subject="", body="")}
+    with pytest.raises(JawbberError, match="Write your email to hiring teams in Templates"):
+        engine.plan(10)
+
+
+def test_shows_the_cooldown_and_checks_for_bounces_right_after(
+    engine: Outreach, store: Store, gmail: FakeGmail, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pauses: list[float] = []
+    monkeypatch.setattr(outreach, "PAUSE_SECONDS", (45, 45))
+    monkeypatch.setattr(outreach, "_BOUNCE_SECONDS", 20)
+    monkeypatch.setattr(Job, "wait", lambda job, seconds: pauses.append(seconds) is None and False)
+    gmail.exists = {"careers@a.com", "careers@b.com"}
+    for name in "AB":
+        add_company(store, name)
+    job = send(engine, store)
+    assert pauses == [45, 20]  # A pause between the two, then a short wait for bounces.
+    assert job.view().log[-1] == "0 new bounces, 0 new replies"
 
 
 def test_plan_limits_contacts_per_company_and_skips_unticked(

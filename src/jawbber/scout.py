@@ -100,9 +100,22 @@ class Scout:
         self._workspace.save_profile(profile)
         return profile
 
-    def find_companies(self, search: Search, job: Job) -> None:
-        """Find companies that fit until there are no more good matches, or the search's limit."""
+    def find_openings(self, search: Search, job: Job) -> None:
+        """Find companies that fit, then the people to write to at each of them."""
+        if not self._workspace.resume.exists():
+            raise JawbberError("Upload your resume first.")
+        found = self.find_companies(search, job)
+        if found and not job.stopped:
+            job.label = "Finding people"
+            self.find_people(found, job)
+
+    def find_companies(self, search: Search, job: Job) -> list[Company]:
+        """Find companies that fit until there are no more good matches, or the search's limit.
+
+        Returns the companies it added.
+        """
         job.total = search.limit
+        before = {company.id for company in self._store.companies()}
         cities = search.cities or list(City)
         memory = self._memory(job)
         search_id = self._store.add_search(search)
@@ -126,6 +139,8 @@ companies. I'll ask for more."""
         conversation = None
         # A few more rounds than needed, to replace companies that can't be used.
         for _ in range(search.limit // _COMPANIES_AT_ONCE + 3):
+            if job.done >= search.limit:
+                break
             found, conversation = self._claude.ask(
                 prompt, FoundCompanies, job, tools=_WEB, conversation=conversation
             )
@@ -135,16 +150,17 @@ companies. I'll ask for more."""
                 problem = self._save(company, search, cities, job)
                 if problem and job.done < search.limit:
                     problems.append(f"- {company.name}: {problem}")
-            if job.done >= search.limit or not found.companies:
-                return
+            if not found.companies:
+                break
             wanted = min(_COMPANIES_AT_ONCE, search.limit - job.done)
             prompt = f"Find {wanted} more. When there are no more good matches, return none."
             if problems:
                 prompt += "\n\nThese couldn't be used:\n" + "\n".join(problems)
+        return [company for company in self._store.companies() if company.id not in before]
 
     def find_people(self, companies: list[Company], job: Job) -> None:
         """Look up who to write to at each company, several companies per conversation."""
-        job.total = len(companies)
+        job.done, job.total = 0, len(companies)
         background = self._background(job)
         groups = [
             companies[start : start + _COMPANIES_AT_ONCE]

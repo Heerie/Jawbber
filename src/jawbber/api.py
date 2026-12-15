@@ -16,7 +16,7 @@ from jawbber.errors import JawbberError
 from jawbber.gmail import Gmail
 from jawbber.jobs import Job, JobRunner, JobView
 from jawbber.models import City, Company, ContactKind, Draft, Profile, Role, Search
-from jawbber.outreach import Outreach
+from jawbber.outreach import PAUSE_SECONDS, Outreach
 from jawbber.scout import Scout
 from jawbber.store import Store
 from jawbber.templates import PLACEHOLDERS
@@ -71,6 +71,7 @@ class SettingsView(BaseModel):
     cities: list[City] = list(City)
     models: tuple[str, ...] = MODELS
     placeholders: tuple[str, ...] = PLACEHOLDERS
+    pause_seconds: tuple[int, int] = PAUSE_SECONDS
 
 
 class GmailAccount(BaseModel):
@@ -191,8 +192,10 @@ def create_app(services: Services, port: int) -> FastAPI:
 
     @app.post("/api/searches", status_code=202)
     def start_search(search: Search) -> JobView:
+        if not workspace.resume.exists():
+            raise JawbberError("Upload your resume first.")
         scout = services.scout()
-        return jobs.start("Finding companies", lambda job: scout.find_companies(search, job)).view()
+        return jobs.start("Finding companies", lambda job: scout.find_openings(search, job)).view()
 
     @app.post("/api/people", status_code=202)
     def find_people() -> JobView:
