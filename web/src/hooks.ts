@@ -5,6 +5,9 @@ import { api, type SettingsView } from "./api";
 
 export const useSettings = () => useQuery({ queryKey: ["settings"], queryFn: api.settings });
 
+/** Checked again whenever the user comes back to this page, since they sign in somewhere else. */
+export const useClaude = () => useQuery({ queryKey: ["claude"], queryFn: api.claude });
+
 /** The background job, followed closely while it runs. */
 export const useJob = () =>
   useQuery({

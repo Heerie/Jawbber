@@ -12,9 +12,8 @@ import Typography from "@mui/material/Typography";
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { Setup } from "./api";
 import { JobCard } from "./components/JobCard";
-import { useSettings } from "./hooks";
+import { useClaude, useSettings } from "./hooks";
 import { ActivityPage } from "./pages/ActivityPage";
 import { CompaniesPage } from "./pages/CompaniesPage";
 import { RecruiterPage } from "./pages/RecruiterPage";
@@ -29,13 +28,6 @@ const PAGES = {
   Settings: SettingsPage,
 };
 type PageName = keyof typeof PAGES;
-
-const SETUP_STEPS: [keyof Setup, string][] = [
-  ["claude", "connect Claude"],
-  ["gmail", "connect Gmail"],
-  ["profile", "add your name and role"],
-  ["resume", "add your resume"],
-];
 
 export function App() {
   const [error, setError] = useState("");
@@ -100,10 +92,16 @@ function Shell() {
 
 function SetupAlert({ onOpenSettings }: { onOpenSettings: () => void }) {
   const { data, error } = useSettings();
+  const { data: claude } = useClaude();
   if (error) return <Alert severity="error">{error.message}</Alert>;
-  if (!data) return null;
+  if (!data || !claude) return null;
 
-  const missing = SETUP_STEPS.filter(([step]) => !data.setup[step]).map(([, text]) => text);
+  const missing = [
+    !claude.signed_in && "connect Claude",
+    !data.setup.gmail && "connect Gmail",
+    !data.setup.profile && "add your name and role",
+    !data.setup.resume && "add your resume",
+  ].filter((step) => step !== false);
   if (missing.length === 0) return null;
   return (
     <Alert

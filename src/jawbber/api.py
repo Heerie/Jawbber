@@ -10,16 +10,17 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from jawbber import addresses
+from jawbber.claude import MODELS, Account, Claude
 from jawbber.dashboard import Dashboard, build_dashboard
 from jawbber.errors import JawbberError
 from jawbber.gmail import Gmail
 from jawbber.jobs import Job, JobRunner, JobView
 from jawbber.models import City, Company, ContactKind, Draft, Search
 from jawbber.outreach import Outreach
-from jawbber.scout import PRICES, Scout, claude_client, verify
+from jawbber.scout import Scout
 from jawbber.store import Store
 from jawbber.templates import PLACEHOLDERS
-from jawbber.workspace import CLAUDE_API_KEY, GMAIL_APP_PASSWORD, Settings, Workspace
+from jawbber.workspace import GMAIL_APP_PASSWORD, Settings, Workspace
 
 _STATIC = Path(__file__).parent / "static"
 _CONTENT_POLICY = (
@@ -42,11 +43,14 @@ class Services:
             raise JawbberError("Connect Gmail in Settings first.")
         return Gmail(address, password)
 
+    def claude(self) -> Claude:
+        return Claude(self.workspace.root, self.workspace.settings().model)
+
     def scout(self) -> Scout:
-        client, settings = claude_client(CLAUDE_API_KEY.get()), self.workspace.settings()
-        if client is None:
-            raise JawbberError("Connect Claude in Settings first.")
-        return Scout(self.store, client, settings.model, settings.blocked_domains)
+        claude = self.claude()
+        if not claude.account().signed_in:
+            raise JawbberError("Connect Claude first. Settings shows how.")
+        return Scout(self.store, claude, self.workspace)
 
     def outreach(self) -> Outreach:
         settings = self.workspace.settings()
@@ -56,7 +60,6 @@ class Services:
 
 
 class Setup(BaseModel):
-    claude: bool
     gmail: bool
     profile: bool
     resume: bool
@@ -66,12 +69,8 @@ class SettingsView(BaseModel):
     settings: Settings
     setup: Setup
     cities: list[City] = list(City)
-    models: list[str] = list(PRICES)
+    models: tuple[str, ...] = MODELS
     placeholders: tuple[str, ...] = PLACEHOLDERS
-
-
-class ClaudeAccount(BaseModel):
-    api_key: str = Field(min_length=1)
 
 
 class GmailAccount(BaseModel):
@@ -128,7 +127,6 @@ def create_app(services: Services, port: int) -> FastAPI:
         return SettingsView(
             settings=settings,
             setup=Setup(
-                claude=claude_client(CLAUDE_API_KEY.get()) is not None,
                 gmail=bool(settings.gmail_address and GMAIL_APP_PASSWORD.get()),
                 profile=bool(settings.full_name and settings.target_role),
                 resume=workspace.resume.exists(),
@@ -137,7 +135,7 @@ def create_app(services: Services, port: int) -> FastAPI:
 
     @app.put("/api/settings")
     def put_settings(settings: Settings) -> SettingsView:
-        if settings.model not in PRICES:
+        if settings.model not in MODELS:
             raise JawbberError("Choose one of the listed Claude models.")
         for template in settings.templates.values():
             template.check()
@@ -151,13 +149,9 @@ def create_app(services: Services, port: int) -> FastAPI:
         workspace.save_settings(settings)
         return get_settings()
 
-    @app.put("/api/claude")
-    def connect_claude(account: ClaudeAccount) -> SettingsView:
-        key = account.api_key.strip()
-        if client := claude_client(key):
-            verify(client, workspace.settings().model)
-        CLAUDE_API_KEY.set(key)
-        return get_settings()
+    @app.get("/api/claude")
+    def get_claude() -> Account:
+        return services.claude().account()
 
     @app.put("/api/gmail")
     def connect_gmail(account: GmailAccount) -> SettingsView:
@@ -180,12 +174,8 @@ def create_app(services: Services, port: int) -> FastAPI:
 
     @app.post("/api/searches", status_code=202)
     def start_search(search: Search) -> JobView:
-        scout, resume = services.scout(), workspace.resume
-
-        def work(job: Job) -> None:
-            scout.find_companies(search, resume, job)
-
-        return jobs.start("Finding companies", work).view()
+        scout = services.scout()
+        return jobs.start("Finding companies", lambda job: scout.find_companies(search, job)).view()
 
     @app.post("/api/people", status_code=202)
     def find_people() -> JobView:

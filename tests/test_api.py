@@ -1,3 +1,4 @@
+import sys
 import time
 from pathlib import Path
 
@@ -7,6 +8,7 @@ from fastapi.testclient import TestClient
 
 from jawbber import api
 from jawbber.api import Services, create_app
+from jawbber.claude import Claude
 from jawbber.gmail import Gmail
 from jawbber.workspace import Workspace
 
@@ -20,6 +22,10 @@ class FakeServices(Services):
 
     def gmail(self) -> Gmail:
         return self._gmail
+
+    def claude(self) -> Claude:
+        fake = str(Path(__file__).with_name("fake_claude.py"))
+        return Claude(self.workspace.root, command=[sys.executable, fake])
 
 
 @pytest.fixture
@@ -73,12 +79,12 @@ def test_setup_is_reported(
 ) -> None:
     monkeypatch.setattr(api, "Gmail", lambda *_: gmail)
     setup = client.get("/api/settings").json()["setup"]
-    assert setup == {"claude": False, "gmail": False, "profile": False, "resume": False}
+    assert setup == {"gmail": False, "profile": False, "resume": False}
 
     set_up(client)
     account = {"address": "me@gmail.com", "app_password": "abcd efgh"}
     view = client.put("/api/gmail", json=account).json()
-    assert view["setup"] == {"claude": False, "gmail": True, "profile": True, "resume": True}
+    assert view["setup"] == {"gmail": True, "profile": True, "resume": True}
     assert "abcd" not in client.get("/api/settings").text
 
 
@@ -97,6 +103,12 @@ def test_searches_only_cover_the_listed_cities(client: TestClient) -> None:
     assert "Delhi NCR" in client.get("/api/settings").json()["cities"]
     search = {"prompt": "Data science jobs", "cities": ["Pune", "London"]}
     assert client.post("/api/searches", json=search).status_code == 422
+
+
+def test_searching_needs_a_claude_account(client: TestClient) -> None:
+    assert client.get("/api/claude").json()["signed_in"] is False
+    response = client.post("/api/searches", json={"prompt": "Data science jobs"})
+    assert (response.status_code, "Connect Claude" in response.json()["detail"]) == (400, True)
 
 
 def test_review_then_send(client: TestClient, services: FakeServices, gmail: FakeGmail) -> None:

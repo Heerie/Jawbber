@@ -5,12 +5,20 @@ import Grid from "@mui/material/Grid";
 import MenuItem from "@mui/material/MenuItem";
 import Stack from "@mui/material/Stack";
 import TextField from "@mui/material/TextField";
+import Typography from "@mui/material/Typography";
 import { useState, type ReactNode } from "react";
 
 import { api, type SettingsView } from "../api";
 import { ExternalLink } from "../components/ExternalLink";
 import { Section } from "../components/Section";
-import { useChangeSettings, useSettings } from "../hooks";
+import { useChangeSettings, useClaude, useSettings } from "../hooks";
+
+const MODEL_NAMES: Record<string, string> = {
+  default: "Your plan's default",
+  opus: "Opus",
+  sonnet: "Sonnet",
+  haiku: "Haiku",
+};
 
 export function SettingsPage() {
   const { data } = useSettings();
@@ -19,7 +27,7 @@ export function SettingsPage() {
     <Grid container spacing={3}>
       <Grid size={{ xs: 12, md: 6 }}>
         <Stack spacing={3}>
-          <ClaudeSection connected={data.setup.claude} />
+          <ClaudeSection />
           <GmailSection connected={data.setup.gmail} address={data.settings.gmail_address} />
           <ResumeSection added={data.setup.resume} />
         </Stack>
@@ -31,26 +39,44 @@ export function SettingsPage() {
   );
 }
 
-function ClaudeSection({ connected }: { connected: boolean }) {
-  const [key, setKey] = useState("");
-  const connect = useChangeSettings(api.connectClaude);
+function ClaudeSection() {
+  const { data: account, isFetching, refetch } = useClaude();
+  if (!account) return null;
   return (
     <Section
       title="Claude"
-      description={
-        <>
-          Run <code>ant auth login</code> in a terminal and restart Jawbber, or paste an API key
-          from the{" "}
-          <ExternalLink href="https://platform.claude.com/keys/api-keys">Claude Console</ExternalLink>
-          . What you use is billed to that account.
-        </>
-      }
-      action={connected && <DoneChip label="Connected" />}
+      description="Jawbber runs Claude Code on this computer, using the plan you're signed in to there. It never sees your login."
+      action={account.signed_in && <DoneChip label="Connected" />}
     >
-      <Form onSubmit={() => connect.mutate(key, { onSuccess: () => setKey("") })}>
-        <PasswordField label="API key" value={key} onChange={setKey} />
-        <SubmitButton loading={connect.isPending}>Connect</SubmitButton>
-      </Form>
+      {account.signed_in ? (
+        <Typography>
+          {account.email || "Signed in"}
+          {account.plan && `, ${account.plan} plan`}
+        </Typography>
+      ) : (
+        <Typography component="ol" variant="body2" sx={{ m: 0, pl: 2.5 }}>
+          {!account.installed && (
+            <li>
+              <ExternalLink href="https://code.claude.com/docs/en/setup">
+                Install Claude Code
+              </ExternalLink>
+              , then restart Jawbber.
+            </li>
+          )}
+          <li>
+            Run <code>claude auth login</code> in a terminal, and sign in with your Claude account.
+          </li>
+          <li>Come back to this page.</li>
+        </Typography>
+      )}
+      <Button
+        variant="outlined"
+        loading={isFetching}
+        onClick={() => refetch()}
+        sx={{ alignSelf: "flex-start" }}
+      >
+        Check again
+      </Button>
     </Section>
   );
 }
@@ -172,12 +198,12 @@ function PreferencesSection({ view }: { view: SettingsView }) {
         <TextField
           select
           label="Claude model"
-          helperText="Opus researches most thoroughly. Sonnet and Haiku cost less."
+          helperText="Opus is the most thorough. Sonnet and Haiku use less of your plan."
           {...field("model")}
         >
           {view.models.map((model) => (
             <MenuItem key={model} value={model}>
-              {model}
+              {MODEL_NAMES[model] ?? model}
             </MenuItem>
           ))}
         </TextField>

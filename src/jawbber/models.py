@@ -26,6 +26,11 @@ class Search(BaseModel):
     limit: int = Field(default=20, ge=1, le=50)
 
 
+class PastSearch(BaseModel):
+    search: Search
+    notes: str  # What Claude learned, in its own words.
+
+
 class ContactKind(StrEnum):
     LEADER = "leader"
     HIRING = "hiring"

@@ -8,9 +8,9 @@ from keyring.errors import KeyringError
 from platformdirs import user_data_path
 from pydantic import BaseModel, Field, field_validator
 
+from jawbber.claude import PLAN_DEFAULT
 from jawbber.errors import JawbberError
 from jawbber.models import ContactKind
-from jawbber.scout import DEFAULT_MODEL
 from jawbber.templates import DEFAULT_TEMPLATES, Template
 
 _KEYCHAIN_SERVICE = "jawbber"
@@ -23,7 +23,7 @@ class Settings(BaseModel):
     link: str = ""
     target_role: str = ""
     gmail_address: str = ""
-    model: str = DEFAULT_MODEL
+    model: str = PLAN_DEFAULT
     # Gmail allows 500 a day; staying far below that keeps a personal account out of trouble.
     daily_limit: int = Field(default=40, ge=1, le=100)
     blocked_domains: list[str] = []
@@ -45,6 +45,7 @@ class Workspace:
         self.root.mkdir(parents=True, exist_ok=True)
         self.database = self.root / "jawbber.db"
         self.resume = self.root / "resume.pdf"
+        self.profile = self.root / "profile.txt"  # Claude's summary of the resume.
         self._settings = self.root / "settings.json"
 
     def settings(self) -> Settings:
@@ -63,6 +64,7 @@ class Workspace:
         if len(pdf) > _MAX_RESUME_BYTES:
             raise JawbberError("Your resume is over 10 MB. Export a smaller PDF.")
         self.resume.write_bytes(pdf)
+        self.profile.unlink(missing_ok=True)
 
 
 class Secret:
@@ -89,5 +91,4 @@ class Secret:
             ) from error
 
 
-CLAUDE_API_KEY = Secret("claude-api-key", env="ANTHROPIC_API_KEY")
 GMAIL_APP_PASSWORD = Secret("gmail-app-password", env="JAWBBER_GMAIL_APP_PASSWORD")

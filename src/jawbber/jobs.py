@@ -12,6 +12,10 @@ from jawbber.errors import JawbberError
 logger = logging.getLogger(__name__)
 
 
+class JobStopped(Exception):
+    """The user pressed Stop."""
+
+
 class JobView(BaseModel):
     label: str
     running: bool
@@ -80,6 +84,8 @@ class JobRunner:
     def _run(self, job: Job, work: Callable[[Job], None]) -> None:
         try:
             work(job)
+        except JobStopped:
+            job.log("Stopped")
         except JawbberError as error:
             job.error = str(error)
         except Exception as error:

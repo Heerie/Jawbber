@@ -42,7 +42,6 @@ class Dashboard(BaseModel):
     emails: list[EmailView]
     replies: list[ReplyView]
     last_search: Search | None
-    claude_cost: float
 
 
 def build_dashboard(store: Store) -> Dashboard:
@@ -87,8 +86,7 @@ def build_dashboard(store: Store) -> Dashboard:
             ReplyView(**reply.model_dump(), company=companies[reply.company_id].name)
             for reply in replies
         ],
-        last_search=store.last_search(),
-        claude_cost=store.claude_cost(),
+        last_search=next((past.search for past in store.past_searches(1)), None),
     )
 
 

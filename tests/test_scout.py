@@ -1,198 +1,211 @@
 import json
-from collections.abc import Callable
+import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
-import anthropic
-import httpx2
 import pytest
 
+from jawbber.claude import Account, Claude
 from jawbber.errors import JawbberError
-from jawbber.jobs import Job
+from jawbber.jobs import Job, JobStopped
 from jawbber.models import City, Search
-from jawbber.scout import Scout, claude_client, verify
+from jawbber.scout import Scout
 from jawbber.store import Store
+from jawbber.workspace import Workspace
 
-Reply = dict[str, Any]
-
-
-def tool_calls(name: str, *inputs: dict[str, str]) -> Reply:
-    blocks = [
-        {"type": "tool_use", "id": f"toolu_{index}", "name": name, "input": value}
-        for index, value in enumerate(inputs)
-    ]
-    return message(blocks, "tool_use")
+FAKE_CLAUDE = (sys.executable, str(Path(__file__).with_name("fake_claude.py")))
+SEARCH = Search(prompt="Space jobs", cities=[City.PUNE], limit=2)
 
 
-def message(content: list[dict[str, Any]], stop_reason: str = "end_turn") -> Reply:
+class Setup:
+    """A scout whose Claude Code plays back scripted answers."""
+
+    def __init__(self, folder: Path) -> None:
+        self.workspace = Workspace(folder)
+        settings = self.workspace.settings()
+        self.workspace.save_settings(settings.model_copy(update={"blocked_domains": ["boss.com"]}))
+        self.store = Store(self.workspace.database)
+        self.claude = Claude(folder, command=FAKE_CLAUDE)
+        self.scout = Scout(self.store, self.claude, self.workspace)
+
+    def script(self, *answers: dict[str, Any] | str) -> None:
+        """Answers are what Claude returns. A string makes it crash with that message."""
+        (self.workspace.root / "calls.jsonl").unlink(missing_ok=True)
+        replies = [a if isinstance(a, str) else {"structured_output": a} for a in answers]
+        (self.workspace.root / "replies.json").write_text(json.dumps(replies))
+
+    @property
+    def calls(self) -> list[dict[str, Any]]:
+        lines = (self.workspace.root / "calls.jsonl").read_text().splitlines()
+        return [json.loads(line) for line in lines]
+
+
+@pytest.fixture
+def setup(tmp_path: Path) -> Setup:
+    return Setup(tmp_path)
+
+
+def companies(*names: str, notes: str = "", **changes: str) -> dict[str, Any]:
     return {
-        "id": "msg_1",
-        "type": "message",
-        "role": "assistant",
-        "model": "claude-opus-5-5",
-        "content": content,
-        "stop_reason": stop_reason,
-        "stop_sequence": None,
-        "usage": {
-            "input_tokens": 100_000,
-            "output_tokens": 1_000,
-            "server_tool_use": {"web_search_requests": 2, "web_fetch_requests": 0},
-        },
+        "companies": [
+            {
+                "name": name,
+                "domain": f"{name.lower()}.com",
+                "city": City.PUNE,
+                "sector": "Space tech",
+                "role": "Data Scientist",
+                "role_url": "https://jobs.example.com",
+                "reason": "It hires data scientists.",
+                **changes,
+            }
+            for name in names
+        ],
+        "notes": notes,
     }
 
 
-class FakeClaude:
-    """Answers the real SDK with scripted replies, and keeps the requests it received."""
-
-    def __init__(self, *replies: Reply) -> None:
-        self._replies = iter(replies)
-        self.requests: list[dict[str, Any]] = []
-
-    def __call__(self, request: httpx2.Request) -> httpx2.Response:
-        self.requests.append(json.loads(request.content))
-        return httpx2.Response(200, json=next(self._replies))
-
-    def tool_results(self, request: int) -> list[str]:
-        results = self.requests[request]["messages"][-1]["content"]
-        return [
-            result["content"]
-            if isinstance(result["content"], str)
-            else result["content"][0]["text"]
-            for result in results
-        ]
-
-
-def client_for(handler: Callable[[httpx2.Request], httpx2.Response]) -> anthropic.Anthropic:
-    transport = httpx2.MockTransport(handler)
-    http_client = anthropic.DefaultHttpxClient(transport=transport)
-    return anthropic.Anthropic(api_key="test", max_retries=0, http_client=http_client)
-
-
-def scout_with(store: Store, claude: FakeClaude) -> Scout:
-    return Scout(store, client_for(claude), "claude-opus-5-5", blocked_domains=["boss.com"])
-
-
-SEARCH = Search(prompt="Space jobs", cities=[City.PUNE], limit=5)
-
-
-def company(name: str, domain: str, role_url: str = "", city: City = City.PUNE) -> dict[str, str]:
+def person(name: str, email: str = "", company: str = "acme.com") -> dict[str, str]:
     return {
+        "company": company,
         "name": name,
-        "domain": domain,
-        "city": city,
-        "sector": "Space tech",
-        "role": "Data Scientist",
-        "role_url": role_url,
-        "reason": "It hires data scientists.",
+        "title": "CEO",
+        "kind": "leader",
+        "email": email,
+        "source_url": "https://acme.com/team",
     }
 
 
-def test_saves_companies_and_explains_rejections(store: Store, tmp_path: Path) -> None:
-    claude = FakeClaude(
-        tool_calls(
-            "save_company",
-            company("Acme", "https://www.acme.com", "javascript:alert(1)"),
-            company("Acme again", "acme.com"),
-            company("My boss", "boss.com"),
-            company("No mail", "no-mail.com"),
-            company("Elsewhere", "elsewhere.com", city=City.MUMBAI),
-        ),
-        message([{"type": "text", "text": "Done."}]),
-    )
-    resume = tmp_path / "resume.pdf"
-    resume.write_bytes(b"%PDF-1.7")
+def test_continues_one_conversation_until_it_has_enough(setup: Setup) -> None:
+    setup.script(companies("Acme", "Boss"), companies("Zeta", "Extra"))
     job = Job("test")
-    scout_with(store, claude).find_companies(SEARCH, resume, job)
+    setup.scout.find_companies(SEARCH, job)
 
-    [saved] = store.companies()
-    assert (saved.name, saved.domain, saved.role_url) == ("Acme", "acme.com", "")
-    assert [contact.name for contact in store.contacts()] == ["Hiring team"]
-    assert (job.done, job.total) == (1, 5)
-    assert store.last_search() == SEARCH
-    assert store.claude_cost() == pytest.approx(2 * (0.40 + 0.02 + 0.02))
+    assert [company.name for company in setup.store.companies()] == ["Acme", "Zeta"]
+    assert (job.done, job.total) == (2, 2)
+    assert "Searching for space jobs" in job.view().log
 
-    results = claude.tool_results(1)
-    assert results[0] == "Saved."
-    assert "Already saved" in results[1]
-    assert "doesn't want to contact" in results[2]
-    assert "doesn't receive email" in results[3]
-    assert "office in Pune" in results[4]
+    first, second = setup.calls
+    assert "any opening has to be based there: Pune." in first["prompt"]
+    assert "--resume" not in first["options"]
+    assert second["options"][-2:] == ["--resume", "chat-1"]
+    assert second["prompt"].startswith("Find 1 more.")
+    assert "- Boss: the job seeker doesn't want to contact this company." in second["prompt"]
 
 
-def test_request_has_the_resume_search_tool_and_strict_schema(store: Store, tmp_path: Path) -> None:
-    claude = FakeClaude(message([{"type": "text", "text": "Nothing found."}]))
-    resume = tmp_path / "resume.pdf"
-    resume.write_bytes(b"%PDF-1.7")
-    scout_with(store, claude).find_companies(SEARCH, resume, Job("test"))
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"city": City.MUMBAI}, "it isn't in Pune."),
+        ({"domain": "no-mail.com"}, "no-mail.com doesn't receive email."),
+        ({"domain": "linkedin.com"}, "that isn't the company's own domain."),
+    ],
+)
+def test_explains_why_a_company_cannot_be_used(
+    setup: Setup, changes: dict[str, str], reason: str
+) -> None:
+    setup.script(companies("Acme", **changes), companies())
+    setup.scout.find_companies(SEARCH, Job("test"))
+    assert setup.store.companies() == []
+    assert f"- Acme: {reason}" in setup.calls[1]["prompt"]
 
-    [request] = claude.requests
-    assert request["model"] == "claude-opus-5-5"
-    document, prompt = request["messages"][0]["content"]
-    assert document["type"] == "document"
-    assert "these cities, and any opening has to be based there: Pune." in prompt["text"]
-    search, save = request["tools"]
-    assert search["type"] == "web_search_20260318"
-    assert save["strict"] is True
-    assert save["input_schema"]["additionalProperties"] is False
+
+def test_drops_links_that_are_not_web_pages(setup: Setup) -> None:
+    setup.script(companies("Acme", role_url="javascript:alert(1)"), companies())
+    setup.scout.find_companies(SEARCH, Job("test"))
+    assert setup.store.companies()[0].role_url == ""
 
 
-def test_no_cities_means_all_of_them(store: Store, tmp_path: Path) -> None:
-    claude = FakeClaude(
-        tool_calls(
-            "save_company",
-            company("Acme", "acme.com", city=City.KOLKATA),
-            company("Zeta", "zeta.com", city=City.DELHI_NCR),
-        ),
-        message([]),
+def test_no_cities_means_all_of_them(setup: Setup) -> None:
+    setup.script(companies("Acme", city=City.KOLKATA))
+    setup.scout.find_companies(Search(prompt="Space jobs", limit=1), Job("test"))
+    assert setup.store.companies()[0].city == "Kolkata"
+
+
+def test_remembers_the_resume_and_earlier_searches(setup: Setup) -> None:
+    setup.workspace.save_resume(b"%PDF-1.7")
+    setup.script(
+        {"summary": "Two years of satellite imagery work."},
+        companies("Acme", "Zeta", notes="Startup lists worked well."),
     )
-    search = Search(prompt="Space jobs")
-    scout_with(store, claude).find_companies(search, tmp_path / "none.pdf", Job("test"))
-    assert [saved.city for saved in store.companies()] == ["Kolkata", "Delhi NCR"]
+    setup.scout.find_companies(SEARCH, Job("test"))
+    setup.store.set_included(setup.store.companies()[1].id, False)
+
+    setup.script(companies())
+    setup.scout.find_companies(SEARCH, Job("test"))
+    [call] = setup.calls  # The resume isn't read again.
+    assert "Two years of satellite imagery work." in call["prompt"]
+    assert "Startup lists worked well." in call["prompt"]
+    assert "avoid similar ones: Zeta (Space tech)." in call["prompt"]
+    assert "skip: Acme, Zeta." in call["prompt"]
+
+    setup.workspace.save_resume(b"%PDF-1.7 new")
+    assert not setup.workspace.profile.exists()
 
 
-def test_only_saves_published_addresses_at_the_company(store: Store) -> None:
-    acme = store.add_company("Acme", "acme.com")
+def test_claude_gets_only_the_tools_it_needs(setup: Setup) -> None:
+    setup.workspace.save_resume(b"%PDF-1.7")
+    setup.script({"summary": "Data scientist."}, companies())
+    setup.scout.find_companies(SEARCH, Job("test"))
+    tools = [call["options"][call["options"].index("--tools") + 1] for call in setup.calls]
+    assert tools == ["Read", "WebSearch,WebFetch"]
+    assert all("--safe-mode" in call["options"] for call in setup.calls)
+
+
+def test_only_saves_published_addresses_at_the_company(setup: Setup) -> None:
+    acme = setup.store.add_company("Acme", "acme.com")
     assert acme
-    person = {"title": "CEO", "kind": "leader", "source_url": "https://acme.com/team"}
-    claude = FakeClaude(
-        tool_calls(
-            "save_person",
-            {**person, "name": "Asha Rao", "email": ""},
-            {**person, "name": "Mallory", "email": "mallory@evil.com"},
-            {"name": "hiring team", "title": "", "kind": "hiring", "email": "join@acme.com",
-             "source_url": ""},
-        ),
-        message([]),
-    )  # fmt: skip
-    scout_with(store, claude).find_people([acme], Job("test"))
-
-    assert {contact.name: contact.email for contact in store.contacts()} == {
+    setup.script(
+        {
+            "people": [
+                person("Asha Rao", "Asha@acme.com"),
+                person("Ben Cole", "ben@evil.com"),
+                person("hiring team", "join@acme.com"),
+                person("Someone Else", company="other.com"),
+            ]
+        }
+    )
+    setup.scout.find_people([acme], Job("test"))
+    assert {contact.name: contact.email for contact in setup.store.contacts()} == {
         "Hiring team": "join@acme.com",
-        "Asha Rao": "",
+        "Asha Rao": "asha@acme.com",
+        "Ben Cole": "",
     }
-    assert store.companies()[0].researched
+    assert setup.store.companies()[0].researched
 
 
-def test_finds_a_domain(store: Store) -> None:
-    claude = FakeClaude(tool_calls("save_domain", {"domain": "acme.com"}), message([]))
-    assert scout_with(store, claude).find_domain("Acme", Job("test")) == "acme.com"
+def test_finds_a_domain(setup: Setup) -> None:
+    setup.script({"domain": "https://www.acme.com"}, {"domain": ""})
+    assert setup.scout.find_domain("Acme", Job("test")) == "acme.com"
+    with pytest.raises(JawbberError, match="Enter it yourself"):
+        setup.scout.find_domain("Acme", Job("test"))
 
 
-def test_errors_are_readable(store: Store) -> None:
-    def reject(_: httpx2.Request) -> httpx2.Response:
-        error = {"type": "authentication_error", "message": "invalid x-api-key"}
-        return httpx2.Response(401, json={"type": "error", "error": error})
-
-    with pytest.raises(JawbberError, match="didn't accept your API key"):
-        verify(client_for(reject), "claude-opus-5-5")
-
-    refusal = FakeClaude(message([], "refusal"))
-    with pytest.raises(JawbberError, match="declined"):
-        scout_with(store, refusal).find_domain("Acme", Job("test"))
+def test_problems_are_readable(setup: Setup) -> None:
+    replies = [{"is_error": True, "result": "You've hit your limit"}, {}, "Unknown option"]
+    (setup.workspace.root / "replies.json").write_text(json.dumps(replies))
+    for message in ("You've hit your limit", "incomplete", "Unknown option"):
+        with pytest.raises(JawbberError, match=message):
+            setup.scout.find_domain("Acme", Job("test"))
 
 
-def test_connects_only_with_credentials(tmp_path: Path) -> None:
-    assert claude_client("key")
-    assert claude_client(None) is None
-    (tmp_path / "anthropic").mkdir()  # A sign-in that was started but never finished.
-    assert claude_client(None) is None
+def test_stopping_ends_claude_right_away(setup: Setup) -> None:
+    setup.script("hang")
+    job = Job("test")
+    threading.Timer(1, job.stop).start()
+    started = time.monotonic()
+    with pytest.raises(JobStopped):
+        setup.scout.find_domain("Acme", job)
+    assert time.monotonic() - started < 10
+
+
+def test_reports_the_account(setup: Setup, tmp_path: Path) -> None:
+    assert Claude(tmp_path, command=["no-such-program"]).account() == Account(installed=False)
+    assert setup.claude.account() == Account(installed=True, signed_in=False)
+
+    account = {"loggedIn": True, "email": "me@example.com", "subscriptionType": "pro"}
+    (tmp_path / "account.json").write_text(json.dumps(account))
+    assert setup.claude.account() == Account(
+        installed=True, signed_in=True, email="me@example.com", plan="pro"
+    )

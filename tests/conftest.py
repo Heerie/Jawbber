@@ -56,12 +56,10 @@ class FakeGmail(Gmail):
 
 
 @pytest.fixture(autouse=True)
-def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """Keep tests off the real keychain, the user's Claude sign-in, the network and the clock."""
+def isolated(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep tests off the real keychain, the network and the clock."""
     keyring.set_keyring(MemoryKeyring())
-    for name in ("ANTHROPIC_API_KEY", "JAWBBER_GMAIL_APP_PASSWORD"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path / "anthropic"))
+    monkeypatch.delenv("JAWBBER_GMAIL_APP_PASSWORD", raising=False)
     monkeypatch.setattr(addresses, "accepts_mail", lambda domain: domain != "no-mail.com")
     monkeypatch.setattr(outreach, "_PAUSE_SECONDS", (0, 0))
     monkeypatch.setattr(outreach, "_SAMPLE_PAUSE_SECONDS", 0)

@@ -8,7 +8,7 @@ export function CompaniesPage() {
   if (!data) return null;
   return (
     <>
-      <SearchForm lastSearch={data.last_search} cost={data.claude_cost} />
+      <SearchForm lastSearch={data.last_search} />
       {data.companies.length > 0 && (
         <>
           <Progress companies={data.companies} />

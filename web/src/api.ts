@@ -59,7 +59,6 @@ export interface Dashboard {
   emails: Email[];
   replies: Reply[];
   last_search: Search | null;
-  claude_cost: number;
 }
 
 export interface Draft {
@@ -97,8 +96,15 @@ export interface Settings {
   templates: Record<ContactKind, Template>;
 }
 
+/** Who is signed in to Claude Code on this computer. */
+export interface ClaudeAccount {
+  installed: boolean;
+  signed_in: boolean;
+  email: string;
+  plan: string;
+}
+
 export interface Setup {
-  claude: boolean;
   gmail: boolean;
   profile: boolean;
   resume: boolean;
@@ -139,11 +145,11 @@ async function explain(response: Response): Promise<string> {
 export const api = {
   dashboard: () => request<Dashboard>("GET", "/dashboard"),
   settings: () => request<SettingsView>("GET", "/settings"),
+  claude: () => request<ClaudeAccount>("GET", "/claude"),
   job: () => request<Job | null>("GET", "/job"),
   drafts: (size: number) => request<Draft[]>("GET", `/drafts?size=${size}`),
 
   saveSettings: (settings: Settings) => request<SettingsView>("PUT", "/settings", settings),
-  connectClaude: (api_key: string) => request<SettingsView>("PUT", "/claude", { api_key }),
   connectGmail: (account: { address: string; app_password: string }) =>
     request<SettingsView>("PUT", "/gmail", account),
   uploadResume: (pdf: File) => request<SettingsView>("PUT", "/resume", pdf),

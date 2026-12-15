@@ -3,7 +3,8 @@
 Describe the job you want. Claude finds companies that fit and the people to contact there, and
 Jawbber emails them your resume from your own Gmail.
 
-It runs on your computer, with your own Claude and Gmail accounts.
+It's a standalone app that runs on your computer, with your own Claude plan and Gmail account. There's
+no shared server, and nobody else sees your data.
 
 ![The Jawbber dashboard](docs/dashboard.png)
 
@@ -22,22 +23,26 @@ Know a recruiter's name but not their address? Enter the name and company on the
 
 ## Get started
 
-You need [Python 3.11 or later](https://www.python.org/downloads/) and a Gmail account.
+You need:
+
+- [Python 3.11 or later](https://www.python.org/downloads/)
+- [Claude Code](https://code.claude.com/docs/en/setup), signed in with a paid Claude plan or a
+  Claude Console account
+- A Gmail account
+
+Fork this repository, then:
 
 ```sh
 git clone https://github.com/GITHUB_USERNAME/jawbber.git
 cd jawbber
 pip install .
+claude auth login    # If you aren't signed in to Claude Code yet
 jawbber
 ```
 
 The dashboard opens in your browser. On the **Settings** tab:
 
-1. **Connect Claude.** Sign in with the [Claude CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)
-   by running `ant auth login`, or paste an API key from the
-   [Claude Console](https://platform.claude.com/keys/api-keys). A Console account is separate from a
-   claude.ai subscription, and it's billed for what you use. The dashboard shows an estimate of the
-   cost so far.
+1. **Check that Claude is connected.** It shows the account and plan that Claude Code is signed in to.
 2. **Connect Gmail.** Turn on 2-Step Verification, create an
    [app password](https://myaccount.google.com/apppasswords), and paste it in.
 3. **Add your resume** as a PDF, and fill in your name and the role you want.
@@ -46,18 +51,32 @@ The dashboard opens in your browser. On the **Settings** tab:
 Then describe the job on the **Companies** tab. Before your first batch, use **Send me samples** to
 see the emails in your own inbox, and edit the wording on the **Templates** tab.
 
+## How it uses Claude
+
+Jawbber runs the Claude Code on your computer in the background. You sign in to Claude Code yourself,
+so Jawbber never asks for, sees or stores your Claude login. Searches count towards your plan's usage
+limits, so start with five companies. If you reach a limit, everything found so far is kept.
+
+To use less of your plan, Claude reads your resume once and keeps a short summary. Each search is one
+conversation, so Claude remembers what it has already looked at. The next search starts with brief
+notes on what worked before and the companies you turned down.
+
+Claude can only search and read web pages while it looks for companies and people. It can't send email.
+
 ## Your data
 
-Everything stays in a private folder on your computer, and your API key and app password are stored
-in your system's keychain. Jawbber has no server of its own. It talks to:
+Everything stays in a private folder on your computer, outside this repository, and your Gmail app
+password is stored in your system's keychain. Jawbber talks to:
 
-- **Claude**, which receives your job description, your resume and the companies being researched.
+- **Claude**, which receives your resume, your job description and the companies being researched.
 - **Gmail**, to send your emails and to look for bounces and replies.
 - **DNS**, to check that a company's domain can receive email.
 
+Claude Code also keeps its own history of these conversations on your computer, as it does for
+everything you use it for.
+
 The dashboard only answers the computer it runs on. To keep the data somewhere else, set
-`JAWBBER_HOME` to a folder. On a computer without a keychain, set `ANTHROPIC_API_KEY` and
-`JAWBBER_GMAIL_APP_PASSWORD` instead.
+`JAWBBER_HOME` to a folder. On a computer without a keychain, set `JAWBBER_GMAIL_APP_PASSWORD`.
 
 ## Use it considerately
 
@@ -91,6 +110,7 @@ To search in more cities, add them to `City` in `models.py`. The dashboard picks
 | Module | What it does |
 | --- | --- |
 | `scout.py` | Asks Claude to find companies, people and email domains |
+| `claude.py` | Runs Claude Code in the background |
 | `addresses.py` | Works out the likely addresses for a name |
 | `outreach.py` | Decides who to email next, sends, and learns from bounces |
 | `gmail.py` | Sends email, and reads bounces and replies |
@@ -100,4 +120,4 @@ To search in more cities, add them to `City` in `models.py`. The dashboard picks
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). Jawbber runs Claude Code, but it isn't made or endorsed by Anthropic.

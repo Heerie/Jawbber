@@ -6,7 +6,16 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
-from jawbber.models import Company, Contact, ContactKind, Email, EmailStatus, Reply, Search
+from jawbber.models import (
+    Company,
+    Contact,
+    ContactKind,
+    Email,
+    EmailStatus,
+    PastSearch,
+    Reply,
+    Search,
+)
 
 HIRING_TEAM = "Hiring team"
 
@@ -56,11 +65,8 @@ CREATE TABLE IF NOT EXISTS patterns (
 );
 CREATE TABLE IF NOT EXISTS searches (
     id     INTEGER PRIMARY KEY,
-    search TEXT NOT NULL  -- JSON
-);
-CREATE TABLE IF NOT EXISTS claude_runs (
-    id   INTEGER PRIMARY KEY,
-    cost REAL NOT NULL
+    search TEXT NOT NULL,  -- JSON
+    notes  TEXT NOT NULL DEFAULT ''
 );
 """
 
@@ -207,21 +213,24 @@ class Store:
                 (domain, pattern),
             )
 
-    # Searches and what they cost
+    # Searches
 
-    def add_search(self, search: Search) -> None:
+    def add_search(self, search: Search) -> int:
         with self._connect() as db:
-            db.execute("INSERT INTO searches (search) VALUES (?)", (search.model_dump_json(),))
+            row = db.execute(
+                "INSERT INTO searches (search) VALUES (?) RETURNING id", (search.model_dump_json(),)
+            ).fetchone()
+            return int(row["id"])
 
-    def last_search(self) -> Search | None:
+    def save_notes(self, search_id: int, notes: str) -> None:
         with self._connect() as db:
-            row = db.execute("SELECT search FROM searches ORDER BY id DESC LIMIT 1").fetchone()
-            return Search.model_validate_json(row["search"]) if row else None
+            db.execute("UPDATE searches SET notes = ? WHERE id = ?", (notes, search_id))
 
-    def add_claude_run(self, cost: float) -> None:
+    def past_searches(self, limit: int) -> list[PastSearch]:
+        """The latest searches, newest first."""
         with self._connect() as db:
-            db.execute("INSERT INTO claude_runs (cost) VALUES (?)", (cost,))
-
-    def claude_cost(self) -> float:
-        with self._connect() as db:
-            return float(db.execute("SELECT TOTAL(cost) FROM claude_runs").fetchone()[0])
+            rows = db.execute("SELECT * FROM searches ORDER BY id DESC LIMIT ?", (limit,))
+            return [
+                PastSearch(search=Search.model_validate_json(row["search"]), notes=row["notes"])
+                for row in rows
+            ]

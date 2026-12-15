@@ -16,7 +16,7 @@ const EXAMPLE =
   "Example: data scientist or computer vision roles at space-tech and deep-tech startups. " +
   "I have one year of experience.";
 
-export function SearchForm({ lastSearch, cost }: { lastSearch: Search | null; cost: number }) {
+export function SearchForm({ lastSearch }: { lastSearch: Search | null }) {
   const [search, setSearch] = useState(lastSearch ?? NEW_SEARCH);
   const cities = useSettings().data?.cities ?? [];
   const start = useStartJob(api.findCompanies);
@@ -25,10 +25,7 @@ export function SearchForm({ lastSearch, cost }: { lastSearch: Search | null; co
   return (
     <Section
       title="What job are you looking for?"
-      description={
-        "Claude searches the web and lists companies that fit." +
-        (cost ? ` You've used about $${cost.toFixed(2)} of Claude so far.` : "")
-      }
+      description="Claude searches the web and lists companies that fit. Bigger searches use more of your Claude plan."
     >
       <Stack
         component="form"
