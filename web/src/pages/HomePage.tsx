@@ -1,3 +1,4 @@
+import Alert from "@mui/material/Alert";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Stack from "@mui/material/Stack";
@@ -15,9 +16,12 @@ export type View = "home" | "templates" | "settings";
 
 /** Everything in one place, in the order people do it. */
 export function HomePage({ onOpen }: { onOpen: (view: View) => void }) {
-  const data = useDashboard();
+  const dashboard = useDashboard();
   const profile = useProfile();
   const settings = useSettings().data;
+  const problem = dashboard.error ?? profile.error;
+  if (problem) return <Alert severity="error">{problem.message}</Alert>;
+  const data = dashboard.data;
   if (!data || !settings || profile.isPending) return null;
 
   const background = profile.data ?? null;

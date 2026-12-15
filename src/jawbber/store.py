@@ -1,5 +1,7 @@
 """SQLite storage. Timestamps are UTC in ISO format, so they sort as text."""
 
+import json
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -25,13 +27,13 @@ CREATE TABLE IF NOT EXISTS companies (
     name       TEXT NOT NULL,
     domain     TEXT NOT NULL UNIQUE,
     city       TEXT NOT NULL DEFAULT '',
-    sector     TEXT NOT NULL DEFAULT '',
+    sector      TEXT NOT NULL DEFAULT '',
     opening     TEXT NOT NULL DEFAULT '',
     opening_url TEXT NOT NULL DEFAULT '',
     fit_role    TEXT NOT NULL DEFAULT '',
     reason      TEXT NOT NULL DEFAULT '',
-    included   INTEGER NOT NULL DEFAULT 1,
-    researched INTEGER NOT NULL DEFAULT 0
+    included    INTEGER NOT NULL DEFAULT 1,
+    researched  INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS contacts (
     id         INTEGER PRIMARY KEY,
@@ -77,11 +79,40 @@ def timestamp(moment: datetime | None = None) -> str:
     return (moment or datetime.now(UTC)).astimezone(UTC).isoformat(timespec="seconds")
 
 
+def _upgrade(db: sqlite3.Connection) -> None:
+    """Bring a database made by an earlier version of Jawbber up to date. Safe to run again."""
+
+    def columns(table: str) -> set[str]:
+        return {row["name"] for row in db.execute(f"PRAGMA table_info({table})")}
+
+    if "fit_role" not in columns("companies"):
+        db.execute("ALTER TABLE companies RENAME COLUMN role TO opening")
+        db.execute("ALTER TABLE companies RENAME COLUMN role_url TO opening_url")
+        db.execute("ALTER TABLE companies ADD COLUMN fit_role TEXT NOT NULL DEFAULT ''")
+    if "role" not in columns("contacts"):
+        db.execute("ALTER TABLE contacts ADD COLUMN role TEXT NOT NULL DEFAULT ''")
+
+    # A search used to be one line of text, usually roles separated by commas.
+    for row in db.execute("SELECT id, search FROM searches").fetchall():
+        old = json.loads(row["search"])
+        if "prompt" not in old:
+            continue
+        parts = [part.strip() for part in re.split(r"[,;\n]", old["prompt"])]
+        roles = [part for part in parts if 2 <= len(part) <= 80][:10] or [old["prompt"][:80]]
+        search = Search(roles=roles, cities=old.get("cities", []), limit=old.get("limit", 25))
+        db.execute(
+            "UPDATE searches SET search = ? WHERE id = ?", (search.model_dump_json(), row["id"])
+        )
+        # Companies found back then didn't record which role they fit.
+        db.execute("UPDATE companies SET fit_role = ? WHERE fit_role = ''", (roles[0],))
+
+
 class Store:
     def __init__(self, path: Path) -> None:
         self._path = path
         with self._connect() as db:
             db.executescript(_SCHEMA)
+            _upgrade(db)
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:

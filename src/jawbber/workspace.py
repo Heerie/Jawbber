@@ -45,6 +45,8 @@ class Workspace:
         self.database = self.root / "jawbber.db"
         self.resume = self.root / "resume.pdf"
         self._profile = self.root / "profile.json"
+        # An earlier version's summary, which had no suggested roles. Claude reads the resume again.
+        (self.root / "profile.txt").unlink(missing_ok=True)
         self._settings = self.root / "settings.json"
 
     def settings(self) -> Settings:

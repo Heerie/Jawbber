@@ -30,7 +30,7 @@ function useLive<T>(key: string, fetch: () => Promise<T>) {
 }
 
 /** Companies, emails and replies. */
-export const useDashboard = () => useLive("dashboard", api.dashboard).data;
+export const useDashboard = () => useLive("dashboard", api.dashboard);
 
 /** How Claude reads the resume. */
 export const useProfile = () => useLive("profile", api.profile);
