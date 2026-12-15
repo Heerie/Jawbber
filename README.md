@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/heerie/Jawbber/actions/workflows/ci.yml/badge.svg)](https://github.com/heerie/Jawbber/actions/workflows/ci.yml)
 
+Use an alternative email because a high email bounce rate could possibly lead to gmail account deactivation.
+
 Upload your resume. Claude finds the companies that fit you and the people to contact there, and
 Jawbber emails them your resume from your own Gmail, in your own words.
 
