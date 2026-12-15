@@ -1,0 +1,17 @@
+# Python
+.venv/
+__pycache__/
+*.egg-info/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+dist/
+
+# Web
+node_modules/
+*.tsbuildinfo
+
+# Personal data never belongs in the repository
+.env*
+*.db
+*.pdf

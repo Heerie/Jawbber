@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jawbber"
+version = "0.1.0"
+description = "Describe the job you want. Claude finds the companies and people, and you email them from your own Gmail."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=2.21,<3",
+    "dnspython>=2.7",
+    "fastapi>=0.168",
+    "keyring>=25",
+    "platformdirs>=4",
+    "pydantic>=2.14",
+    "uvicorn>=0.57",
+]
+
+[project.scripts]
+jawbber = "jawbber.cli:main"
+
+[dependency-groups]
+dev = ["httpx>=0.29", "mypy>=2.4", "pytest>=9", "ruff>=0.17"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jawbber"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["B", "E", "F", "I", "RUF", "SIM", "UP"]
+
+[tool.mypy]
+strict = true
+packages = ["jawbber"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

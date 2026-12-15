@@ -1,0 +1,156 @@
+/** The server's API. These types mirror the models in `src/jawbber`. */
+
+export type ContactKind = "leader" | "hiring" | "recruiter";
+export type Status = "replied" | "delivered" | "sent" | "bounced" | "new";
+
+export interface Contact {
+  id: number;
+  name: string;
+  title: string;
+  kind: ContactKind;
+  source_url: string;
+  address: string;
+  status: Status;
+}
+
+export interface Company {
+  id: number;
+  name: string;
+  domain: string;
+  city: string;
+  sector: string;
+  role: string;
+  role_url: string;
+  reason: string;
+  included: boolean;
+  researched: boolean;
+  status: Status;
+  contacts: Contact[];
+}
+
+export interface Email {
+  id: number;
+  company: string;
+  recipient: string;
+  address: string;
+  subject: string;
+  status: Status;
+  sent_at: string;
+}
+
+export interface Reply {
+  message_id: string;
+  company: string;
+  sender: string;
+  subject: string;
+  received_at: string;
+  automatic: boolean;
+}
+
+export interface Dashboard {
+  companies: Company[];
+  emails: Email[];
+  replies: Reply[];
+  last_search: string;
+  claude_cost: number;
+}
+
+export interface Draft {
+  contact_id: number;
+  company: string;
+  recipient: string;
+  address: string;
+  subject: string;
+  body: string;
+}
+
+export interface Job {
+  label: string;
+  running: boolean;
+  done: number;
+  total: number;
+  log: string[];
+  error: string;
+}
+
+export interface Template {
+  subject: string;
+  body: string;
+}
+
+export interface Settings {
+  full_name: string;
+  phone: string;
+  link: string;
+  target_role: string;
+  gmail_address: string;
+  model: string;
+  daily_limit: number;
+  blocked_domains: string[];
+  templates: Record<ContactKind, Template>;
+}
+
+export interface Setup {
+  claude: boolean;
+  gmail: boolean;
+  profile: boolean;
+  resume: boolean;
+}
+
+export interface SettingsView {
+  settings: Settings;
+  setup: Setup;
+  models: string[];
+  placeholders: string[];
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const init: RequestInit = { method };
+  if (body instanceof Blob) {
+    init.headers = { "Content-Type": body.type };
+    init.body = body;
+  } else if (body !== undefined) {
+    init.headers = { "Content-Type": "application/json" };
+    init.body = JSON.stringify(body);
+  }
+  const response = await fetch(`/api${path}`, init).catch(() => {
+    throw new Error("Jawbber isn't running. Start it again from your terminal.");
+  });
+  if (!response.ok) throw new Error(await explain(response));
+  return (response.status === 204 ? undefined : await response.json()) as T;
+}
+
+/** The server sends a sentence for problems people can fix, and a list for invalid fields. */
+async function explain(response: Response): Promise<string> {
+  const { detail } = await response.json().catch(() => ({ detail: undefined }));
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) return `${detail[0].loc.at(-1)}: ${detail[0].msg}`;
+  return "Something went wrong. Check the terminal where Jawbber is running.";
+}
+
+export const api = {
+  dashboard: () => request<Dashboard>("GET", "/dashboard"),
+  settings: () => request<SettingsView>("GET", "/settings"),
+  job: () => request<Job | null>("GET", "/job"),
+  drafts: (size: number) => request<Draft[]>("GET", `/drafts?size=${size}`),
+
+  saveSettings: (settings: Settings) => request<SettingsView>("PUT", "/settings", settings),
+  connectClaude: (api_key: string) => request<SettingsView>("PUT", "/claude", { api_key }),
+  connectGmail: (account: { address: string; app_password: string }) =>
+    request<SettingsView>("PUT", "/gmail", account),
+  uploadResume: (pdf: File) => request<SettingsView>("PUT", "/resume", pdf),
+
+  findCompanies: (search: { prompt: string; limit: number }) =>
+    request<Job>("POST", "/searches", search),
+  findPeople: () => request<Job>("POST", "/people"),
+  includeCompany: ({ id, included }: { id: number; included: boolean }) =>
+    request<void>("PATCH", `/companies/${id}`, { included }),
+  addRecruiter: (recruiter: { name: string; company: string; domain: string }) =>
+    request<Draft>("POST", "/recruiters", recruiter),
+
+  send: (batch: { contact_ids: number[]; sample: boolean }) =>
+    request<Job>("POST", "/batches", batch),
+  checkInbox: () => request<Job>("POST", "/inbox/check"),
+  /** Stops the job or, if it has finished, dismisses it. */
+  endJob: () => request<void>("DELETE", "/job"),
+};

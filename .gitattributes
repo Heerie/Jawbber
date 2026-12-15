@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.png binary
+*.woff binary
+*.woff2 binary
+
+# Built from web/. Don't show it in diffs or count it in the language statistics.
+src/jawbber/static/** -diff linguist-generated
