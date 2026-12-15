@@ -1,5 +1,7 @@
 # Jawbber
 
+[![CI](https://github.com/heerie/Jawbber/actions/workflows/ci.yml/badge.svg)](https://github.com/heerie/Jawbber/actions/workflows/ci.yml)
+
 Upload your resume. Claude finds the companies that fit you and the people to contact there, and
 Jawbber emails them your resume from your own Gmail, in your own words.
 
@@ -72,15 +74,17 @@ Jawbber runs on Windows, macOS and Linux.
 
 ## Install
 
-Fork this repository on GitHub, then open a terminal: PowerShell on Windows, Terminal on macOS or
-Linux.
+Open a terminal: PowerShell on Windows, Terminal on macOS or Linux.
 
-**1. Get the code.** Replace `your-username` with your GitHub username:
+**1. Get the code:**
 
 ```sh
-git clone https://github.com/your-username/jawbber.git
-cd jawbber
+git clone https://github.com/heerie/Jawbber.git
+cd Jawbber
 ```
+
+If you want to change Jawbber, [fork it](https://github.com/heerie/Jawbber/fork) first and clone
+your fork instead.
 
 **2. Install Jawbber** in a virtual environment, which keeps it apart from other Python software:
 
@@ -113,7 +117,7 @@ jawbber
 Jawbber opens in your browser at http://127.0.0.1:8765. Keep the terminal open while you use it.
 To stop Jawbber, press Ctrl+C in the terminal.
 
-Next time, open a terminal in the `jawbber` folder and run `.venv\Scripts\jawbber` on Windows, or
+Next time, open a terminal in the `Jawbber` folder and run `.venv\Scripts\jawbber` on Windows, or
 `.venv/bin/jawbber` on macOS and Linux.
 
 | Option | What it does |
@@ -440,3 +444,6 @@ and pull request.
 ## License
 
 [MIT](LICENSE). Jawbber runs Claude Code, but it isn't made or endorsed by Anthropic.
+
+
+Idea inspired by @aditdesai
