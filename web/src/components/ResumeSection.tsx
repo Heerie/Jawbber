@@ -19,8 +19,8 @@ export function ResumeSection({ uploaded, profile }: { uploaded: boolean; profil
   const upload = useChangeSettings(api.uploadResume);
   const read = useStartJob<void>(api.readResume);
   const claude = useClaude().data;
-  const busy = useBusy();
-  const reading = useJob()?.label === "Reading your resume" && busy;
+  const busy = useBusy("research");
+  const reading = useJob("research")?.label === "Reading your resume" && busy;
 
   const choose = (file: File) =>
     upload.mutate(file, {

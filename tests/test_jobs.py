@@ -15,7 +15,8 @@ def test_a_cooldown_is_visible_while_it_lasts() -> None:
     runner.end()
     time.sleep(0.2)
     assert not runner.current.running
-    assert runner.current.view().cooldown == 0
+    view = runner.current.view()
+    assert (view.stopped, view.cooldown, view.log) == (True, 0, ["Stopped"])
 
 
 def test_an_estimate_needs_a_pace() -> None:

@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from jawbber.claude import PLAN_DEFAULT
 from jawbber.errors import JawbberError
-from jawbber.models import ContactKind, Profile
+from jawbber.models import ContactKind, Profile, Window
 from jawbber.templates import DEFAULT_TEMPLATES, Template
 
 _KEYCHAIN_SERVICE = "jawbber"
@@ -26,6 +26,7 @@ class Settings(BaseModel):
     # Gmail allows 500 a day; staying far below that keeps a personal account out of trouble.
     daily_limit: int = Field(default=40, ge=1, le=100)
     blocked_domains: list[str] = []
+    send_window: Window | None = None  # The one used last. None means right away.
     templates: dict[ContactKind, Template] = DEFAULT_TEMPLATES
 
     @field_validator("templates")

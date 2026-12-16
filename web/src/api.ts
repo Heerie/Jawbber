@@ -84,6 +84,8 @@ export interface Draft {
 export interface Job {
   label: string;
   running: boolean;
+  /** By the user, before it was finished. */
+  stopped: boolean;
   done: number;
   total: number;
   log: string[];
@@ -92,6 +94,15 @@ export interface Job {
   cooldown: number;
   /** An estimate, for jobs that pace themselves. */
   seconds_left: number | null;
+}
+
+/** Claude's work and Gmail's run side by side. Each does one job at a time. */
+export type Lane = "research" | "mail";
+
+/** Emails go out between these times, on weekdays. Such as "08:00". */
+export interface Hours {
+  start: string;
+  end: string;
 }
 
 export interface Template {
@@ -107,6 +118,8 @@ export interface Settings {
   model: string;
   daily_limit: number;
   blocked_domains: string[];
+  /** The hours chosen for the last batch. Null means it went out right away. */
+  send_window: Hours | null;
   templates: Record<ContactKind, Template>;
 }
 
@@ -163,8 +176,9 @@ export const api = {
   settings: () => request<SettingsView>("GET", "/settings"),
   claude: () => request<ClaudeAccount>("GET", "/claude"),
   profile: () => request<Profile | null>("GET", "/profile"),
-  job: () => request<Job | null>("GET", "/job"),
-  drafts: (size: number) => request<Draft[]>("GET", `/drafts?size=${size}`),
+  jobs: () => request<Record<Lane, Job | null>>("GET", "/jobs"),
+  drafts: (size: number, scheduled: boolean) =>
+    request<Draft[]>("GET", `/drafts?size=${size}&scheduled=${scheduled}`),
 
   saveSettings: (settings: Settings) => request<SettingsView>("PUT", "/settings", settings),
   connectGmail: (account: { address: string; app_password: string }) =>
@@ -180,9 +194,9 @@ export const api = {
   addRecruiter: (recruiter: { name: string; company: string; role: string; domain: string }) =>
     request<Draft>("POST", "/recruiters", recruiter),
 
-  send: (batch: { contact_ids: number[]; sample: boolean }) =>
+  send: (batch: { contact_ids: number[]; sample?: boolean; window?: Hours | null }) =>
     request<Job>("POST", "/batches", batch),
   checkInbox: () => request<Job>("POST", "/inbox/check"),
   /** Stops the job or, if it has finished, dismisses it. */
-  endJob: () => request<void>("DELETE", "/job"),
+  endJob: (lane: Lane) => request<void>("DELETE", `/jobs/${lane}`),
 };

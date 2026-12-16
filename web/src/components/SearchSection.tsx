@@ -29,7 +29,7 @@ export function SearchSection({ lastSearch, profile }: SearchSectionProps) {
   );
   const cities = useSettings().data?.cities ?? [];
   const start = useStartJob(api.findOpenings);
-  const busy = useBusy();
+  const busy = useBusy("research");
   const change = (changes: Partial<Search>) => setSearch({ ...search, ...changes });
   const toggle = (city: string) =>
     change({

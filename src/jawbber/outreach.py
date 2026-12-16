@@ -6,15 +6,25 @@ the likeliest. If it bounces, the next one is tried, until one sticks: the perso
 
 import random
 from collections import defaultdict, deque
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable
+from datetime import UTC, datetime, time, timedelta
 from functools import cached_property
 from pathlib import Path
 
 from jawbber.addresses import Guess, belongs_to, inbox_guesses, name_parts, person_guesses
 from jawbber.errors import JawbberError
-from jawbber.gmail import Attachment, Gmail
+from jawbber.gmail import Attachment, Gmail, GmailUnreachable
 from jawbber.jobs import Job
-from jawbber.models import Company, Contact, ContactKind, Draft, Email, EmailStatus, Reply
+from jawbber.models import (
+    Company,
+    Contact,
+    ContactKind,
+    Draft,
+    Email,
+    EmailStatus,
+    Reply,
+    Window,
+)
 from jawbber.store import HIRING_TEAM, Store, timestamp
 from jawbber.workspace import Settings
 
@@ -32,14 +42,20 @@ _BOUNCE_WINDOW = timedelta(hours=1)  # No bounce by then counts as delivered.
 
 
 class Outreach:
-    def __init__(self, store: Store, settings: Settings, gmail: Gmail, resume: Path) -> None:
+    def __init__(
+        self, store: Store, read_settings: Callable[[], Settings], gmail: Gmail, resume: Path
+    ) -> None:
         self._store = store
-        self._settings = settings
+        # Read each time, because a batch can wait for days and settings can change meanwhile.
+        self._read_settings = read_settings
         self._gmail = gmail
         self._resume = resume
 
-    def plan(self, size: int) -> list[Draft]:
-        """Draft the next batch: companies with an opening first, and a few people at each."""
+    def plan(self, size: int, *, scheduled: bool = False) -> list[Draft]:
+        """Draft the next batch: companies with an opening first, and a few people at each.
+
+        A scheduled batch can be bigger than what's left of today's limit. It carries on tomorrow.
+        """
         history = _History(self._store)
         contacts = defaultdict(list)
         for contact in history.contacts.values():
@@ -47,7 +63,8 @@ class Outreach:
 
         companies = [company for company in history.companies.values() if company.included]
         companies.sort(key=lambda company: not company.opening)
-        size = min(size, self._left_today(history))
+        if not scheduled:
+            size = min(size, self._left_today(history))
 
         drafts: list[Draft] = []
         planned: set[str] = set()
@@ -69,15 +86,22 @@ class Outreach:
         contact = history.contacts.get(contact_id)
         return self._draft(contact, history) if contact else None
 
-    def send(self, contact_ids: list[int], job: Job) -> None:
-        """Email these contacts one by one, retrying at the next address whenever one bounces."""
+    def send(self, contact_ids: list[int], job: Job, window: Window | None = None) -> None:
+        """Email these contacts one by one, retrying at the next address whenever one bounces.
+
+        With a window, emails only go out inside it, for as many weekdays as the batch needs.
+        """
         queue = deque(contact_ids)
         job.total = len(queue)
         job.pace = sum(PAUSE_SECONDS) / 2
-        while queue and not job.stopped:
-            if not self._left_today(_History(self._store)):
+        while queue:
+            if window:
+                self._wait_for(window, job)
+            elif not self._left_today(_History(self._store)):
                 job.log("Reached today's limit. Send the rest tomorrow.")
                 break
+            if job.stopped:
+                return
             draft = self.draft(queue.popleft())
             job.done += 1
             if draft is None:
@@ -93,8 +117,26 @@ class Outreach:
                 if email.contact_id in contact_ids and self.draft(email.contact_id):
                     queue.append(email.contact_id)
                     job.total += 1
-        if not job.stopped:
-            self.check_inbox(job)
+        self.check_inbox(job)
+
+    def _wait_for(self, window: Window, job: Job) -> None:
+        """Wait until the window is open and the daily limit has room. Returns early if stopped."""
+        now = earliest = datetime.now()
+        if not self._left_today(_History(self._store)):
+            earliest = datetime.combine(now.date() + timedelta(days=1), time.min)
+        opening = window.next_opening(earliest)
+        if opening <= now:
+            return
+        job.log(f"Waiting until {opening:%A, %H:%M}")
+        job.cool_down((opening - now).total_seconds())
+
+        # Someone may have replied meanwhile. A computer that just woke up may not be online yet.
+        while not job.stopped:
+            try:
+                return self.check_inbox(job)
+            except GmailUnreachable:
+                job.log("Couldn't reach Gmail. Trying again in a minute.")
+                job.cool_down(60)
 
     def send_samples(self, contact_ids: list[int], job: Job) -> None:
         """Send these emails to the user instead, to show exactly what would go out."""
@@ -177,17 +219,20 @@ class Outreach:
     def _left_today(self, history: "_History") -> int:
         midnight = timestamp(datetime.now().astimezone().replace(hour=0, minute=0, second=0))
         sent = sum(email.sent_at >= midnight for email in history.emails)
-        return max(self._settings.daily_limit - sent, 0)
+        return max(self._read_settings().daily_limit - sent, 0)
 
     def _draft(self, contact: Contact, history: "_History") -> Draft | None:
-        company = history.companies[contact.company_id]
-        if any(belongs_to(company.domain, blocked) for blocked in self._settings.blocked_domains):
+        settings, company = self._read_settings(), history.companies[contact.company_id]
+        if any(belongs_to(company.domain, blocked) for blocked in settings.blocked_domains):
+            return None
+        # Recruiters were added by hand, so they don't depend on the company's tick.
+        if not company.included and contact.kind is not ContactKind.RECRUITER:
             return None
         guess = history.next_guess(contact)
         if guess is None:
             return None
 
-        template = self._settings.templates[contact.kind]
+        template = settings.templates[contact.kind]
         if not template.written:
             raise JawbberError(
                 f"Write your email to {_RECIPIENTS[contact.kind]} in Templates first."
@@ -198,9 +243,9 @@ class Outreach:
                 "first_name": f"{company.name} team" if shared else name_parts(contact.name)[0],
                 "company": company.name,
                 "role": contact.role or company.opening or company.fit_role,
-                "sender_name": self._settings.full_name,
-                "phone": self._settings.phone,
-                "link": self._settings.link,
+                "sender_name": settings.full_name,
+                "phone": settings.phone,
+                "link": settings.link,
             }
         )
         return Draft(
@@ -217,9 +262,10 @@ class Outreach:
     def _send(self, draft: Draft, to: str, subject: str) -> None:
         if not self._resume.exists():
             raise JawbberError("Add your resume in Settings first.")
-        filename = f"{self._settings.full_name} Resume.pdf".replace(" ", "_")
+        sender_name = self._read_settings().full_name
+        filename = f"{sender_name} Resume.pdf".replace(" ", "_")
         self._gmail.send(
-            sender_name=self._settings.full_name,
+            sender_name=sender_name,
             to=to,
             subject=subject,
             body=draft.body,

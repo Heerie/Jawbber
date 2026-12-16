@@ -97,4 +97,4 @@ def gmail() -> FakeGmail:
 def engine(store: Store, settings: Settings, gmail: FakeGmail, tmp_path: Path) -> Outreach:
     resume = tmp_path / "resume.pdf"
     resume.write_bytes(b"%PDF-1.7")
-    return Outreach(store, settings, gmail, resume)
+    return Outreach(store, lambda: settings, gmail, resume)

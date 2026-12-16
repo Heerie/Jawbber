@@ -1,9 +1,10 @@
 """The things Jawbber keeps track of."""
 
+from datetime import datetime, time, timedelta
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Self
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 
 class City(StrEnum):
@@ -97,6 +98,26 @@ class Reply(BaseModel):
     subject: str
     received_at: str
     automatic: bool
+
+
+class Window(BaseModel):
+    """The hours emails may go out, on weekdays, by this computer's clock."""
+
+    start: time
+    end: time
+
+    @model_validator(mode="after")
+    def _ends_after_it_starts(self) -> Self:
+        if self.start >= self.end:
+            raise ValueError("the end has to be later than the start")
+        return self
+
+    def next_opening(self, moment: datetime) -> datetime:
+        """The first time inside the window, from `moment` on. That's `moment` if it's open."""
+        day = moment.date()
+        while day.weekday() >= 5 or moment >= datetime.combine(day, self.end):
+            day += timedelta(days=1)
+        return max(moment, datetime.combine(day, self.start))
 
 
 class Draft(BaseModel):

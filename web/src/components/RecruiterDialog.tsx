@@ -12,15 +12,17 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { api } from "../api";
-import { useBusy, useStartJob } from "../hooks";
+import { useBusy, useSettings, useStartJob } from "../hooks";
 import { EmailPreview } from "./EmailPreview";
+import { SendTime, validHours } from "./SendTime";
 
 /** Email someone the user knows by name. Jawbber works out the likely addresses. */
 export function RecruiterDialog({ role, onClose }: { role: string; onClose: () => void }) {
   const [recruiter, setRecruiter] = useState({ name: "", company: "", role, domain: "" });
   const draft = useMutation({ mutationFn: api.addRecruiter });
   const send = useStartJob(api.send);
-  const busy = useBusy() || send.isPending;
+  const busy = useBusy("mail") || send.isPending;
+  const [hours, setHours] = useState(useSettings().data?.settings.send_window ?? null);
 
   const field = (name: keyof typeof recruiter) => ({
     value: recruiter[name],
@@ -69,11 +71,12 @@ export function RecruiterDialog({ role, onClose }: { role: string; onClose: () =
           </Grid>
         </Grid>
         {email && (
-          <Stack spacing={1} sx={{ mt: 3 }}>
+          <Stack spacing={2} sx={{ mt: 3 }}>
             <Typography variant="body2" color="textSecondary">
               First try: {email.address}
             </Typography>
             <EmailPreview subject={email.subject} body={email.body} />
+            <SendTime hours={hours} onChange={setHours} />
           </Stack>
         )}
       </DialogContent>
@@ -86,10 +89,10 @@ export function RecruiterDialog({ role, onClose }: { role: string; onClose: () =
             </Button>
             <Button
               variant="contained"
-              disabled={busy}
-              onClick={() => send.mutate({ contact_ids, sample: false }, { onSuccess: onClose })}
+              disabled={busy || !validHours(hours)}
+              onClick={() => send.mutate({ contact_ids, window: hours }, { onSuccess: onClose })}
             >
-              Send
+              {hours ? "Schedule" : "Send"}
             </Button>
           </>
         ) : (

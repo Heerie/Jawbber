@@ -1,4 +1,4 @@
-"""Run one long task at a time in the background, with progress and a stop button."""
+"""Run long tasks in the background, with progress and a stop button."""
 
 import logging
 import threading
@@ -20,6 +20,7 @@ class JobStopped(Exception):
 class JobView(BaseModel):
     label: str
     running: bool
+    stopped: bool  # By the user, before it was finished.
     done: int
     total: int
     log: list[str]
@@ -52,10 +53,16 @@ class Job:
         return self._stop.wait(seconds)
 
     def cool_down(self, seconds: float) -> bool:
-        """Pause, and show people how long for. Returns True, right away, if the job is stopped."""
-        self._resumes_at = time.monotonic() + seconds
+        """Pause, and show people how long for. Returns True, right away, if the job is stopped.
+
+        This keeps to the clock if the computer sleeps. A single long wait would overrun by however
+        long it slept.
+        """
+        self._resumes_at = time.time() + seconds
         try:
-            return self.wait(seconds)
+            while (left := self._resumes_at - time.time()) > 0 and not self.wait(min(left, 30)):
+                pass
+            return self.stopped
         finally:
             self._resumes_at = 0.0
 
@@ -63,10 +70,11 @@ class Job:
         self._log.append(message)
 
     def view(self) -> JobView:
-        cooldown = max(self._resumes_at - time.monotonic(), 0)
+        cooldown = max(self._resumes_at - time.time(), 0)
         return JobView(
             label=self.label,
             running=self.running,
+            stopped=self.stopped,
             done=self.done,
             total=self.total,
             log=list(self._log),
@@ -79,6 +87,8 @@ class Job:
 
 
 class JobRunner:
+    """Runs one job at a time."""
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self.current: Job | None = None
@@ -103,11 +113,13 @@ class JobRunner:
         try:
             work(job)
         except JobStopped:
-            job.log("Stopped")
+            pass
         except JawbberError as error:
             job.error = str(error)
         except Exception as error:
             logger.exception("Job failed: %s", job.label)
             job.error = f"Something went wrong: {error}"
         finally:
+            if job.stopped:
+                job.log("Stopped")
             job.running = False

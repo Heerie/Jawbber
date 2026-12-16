@@ -7,8 +7,9 @@ from conftest import TEMPLATES, FakeGmail
 from fastapi.testclient import TestClient
 
 from jawbber import api
-from jawbber.api import Services, create_app
+from jawbber.api import Lane, Services, create_app
 from jawbber.claude import Claude
+from jawbber.errors import JawbberError
 from jawbber.gmail import Gmail
 from jawbber.workspace import Workspace
 
@@ -46,9 +47,9 @@ def set_up(client: TestClient) -> None:
     assert client.put("/api/resume", content=b"%PDF-1.7").status_code == 200
 
 
-def wait_for_job(client: TestClient) -> dict[str, object]:
+def wait_for_mail(client: TestClient) -> dict[str, object]:
     for _ in range(200):
-        job: dict[str, object] = client.get("/api/job").json()
+        job: dict[str, object] = client.get("/api/jobs").json()["mail"]
         if not job["running"]:
             return job
         time.sleep(0.01)
@@ -136,11 +137,11 @@ def test_review_then_send(client: TestClient, services: FakeServices, gmail: Fak
     [draft] = client.get("/api/drafts").json()
     assert draft["address"] == "careers@acme.com"
     assert client.post("/api/batches", json={"contact_ids": [draft["contact_id"]]}).is_success
-    assert wait_for_job(client)["error"] == ""
+    assert wait_for_mail(client)["error"] == ""
     assert gmail.sent == [("careers@acme.com", draft["subject"], draft["body"])]
     assert client.get("/api/drafts").json() == []
-    assert client.delete("/api/job").status_code == 204
-    assert client.get("/api/job").json() is None
+    assert client.delete("/api/jobs/mail").status_code == 204
+    assert client.get("/api/jobs").json() == {"research": None, "mail": None}
 
     dashboard = client.get("/api/dashboard").json()
     assert dashboard["companies"][0]["status"] == "sent"
@@ -167,3 +168,35 @@ def test_blocked_companies_cannot_be_added(client: TestClient) -> None:
 
 def test_sending_reports_the_cooldown(client: TestClient) -> None:
     assert client.get("/api/settings").json()["pause_seconds"] == [45, 120]
+
+
+def test_scheduling_a_batch(client: TestClient, services: FakeServices) -> None:
+    set_up(client)
+    services.store.add_company("Acme", "acme.com")
+    contact = services.store.contacts()[0].id
+    for _ in range(40):  # Today's limit is used up, so only a scheduled batch can be planned.
+        services.store.add_email(contact, "old@acme.com", "published", "Hi")
+    services.store.add_company("Zeta", "zeta.com")
+    assert client.get("/api/drafts").json() == []
+    [draft] = client.get("/api/drafts?scheduled=true").json()
+
+    batch = {"contact_ids": [draft["contact_id"]], "window": {"start": "11:00", "end": "08:00"}}
+    assert client.post("/api/batches", json=batch).status_code == 422
+    batch["window"] = {"start": "08:00", "end": "11:00"}
+    assert client.post("/api/batches", json=batch).is_success
+    client.delete("/api/jobs/mail")
+
+    settings = client.get("/api/settings").json()["settings"]
+    assert settings["send_window"] == {"start": "08:00:00", "end": "11:00:00"}
+    old_page = settings | {"send_window": None}
+    saved = client.put("/api/settings", json=old_page).json()["settings"]
+    assert saved["send_window"] == settings["send_window"]
+
+
+def test_a_waiting_batch_does_not_block_research(services: FakeServices) -> None:
+    mail, research = services.jobs[Lane.MAIL], services.jobs[Lane.RESEARCH]
+    mail.start("Sending emails", lambda job: job.wait(30))
+    research.start("Finding companies", lambda job: None)
+    with pytest.raises(JawbberError, match="Sending emails"):
+        mail.start("Checking your inbox", lambda job: None)
+    mail.end()

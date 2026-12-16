@@ -40,6 +40,8 @@ account. There's no shared server, and nobody else sees your data.
   and any address the company publishes for applications.
 - **Emails them, in your words.** You write your emails once. Jawbber fills in each person's name,
   company and role, attaches your resume, and sends them from your Gmail, slowly, like a person would.
+- **Sends at the right time.** Send right away, or only in hours you choose on weekdays. Jawbber
+  suggests mornings, and shows the research behind it.
 - **Follows up on what happened.** It checks for bounces as soon as a batch ends, tries the next
   likely address when one bounces, and stops emailing a company once someone there replies.
 
@@ -253,7 +255,32 @@ read it exactly as it will be sent.
 
 Jawbber waits 45 to 120 seconds between emails, so a batch of 20 takes about half an hour. Keep your
 computer awake and Jawbber running until it finishes. You can press **Stop** at any time; the next
-batch carries on from where it stopped.
+batch carries on from where it stopped. You can search for more companies while a batch is sending.
+
+#### Choose when to send
+
+In the same window, choose **Right away**, or **Weekdays, between** and two times. Jawbber then sends
+only between those times, Monday to Friday, by your computer's clock. Whatever doesn't fit, or goes
+over your daily limit, carries on the next weekday.
+
+![Choose the hours to send in, with the research behind the advice](docs/schedule.png)
+
+Weekday mornings work best, from about 8 to 11. People are fresher then, and reply more:
+
+- **Mornings get more replies**: 1.28% at 8 am, down to 0.84% by 2 pm.
+  [Smartlead, 850 million emails, 2026](https://www.smartlead.ai/benchmarks/best-time-of-day-to-send-cold-email)
+- **People wake up in a good mood, and it fades through the day.**
+  [Golder & Macy, Science, 2011](https://doi.org/10.1126/science.1202775)
+- **Focus can dip in the mid-afternoon**, even without lunch.
+  [Monk, Clinics in Sports Medicine, 2005](https://doi.org/10.1016/j.csm.2004.12.002)
+- **Weekend emails get slower, shorter replies.**
+  [Kooti et al., 16 billion emails, 2015](https://arxiv.org/abs/1504.00704)
+
+These are averages from sales and everyday email, not job applications.
+
+While a batch waits, keep Jawbber running. If your computer sleeps, Jawbber carries on when it wakes,
+if it's still within your hours. Changes you make meanwhile still count: unticked companies, your
+never-contact list, your templates and your daily limit.
 
 A batch emails at most two people at each company, so no company gets several emails at once. The
 next batch moves on to the others.
@@ -359,7 +386,8 @@ before you start Jawbber. To delete everything, delete the folder.
 | "Write your email to … in Templates first" | Write that email on the **Templates** tab |
 | "Add your name in Settings first" | Add your name under **You** in Settings |
 | "Upload your resume first" | Upload your resume on the **Home** tab |
-| "Nobody's left to email today" | You've reached your daily limit, or everyone found has been emailed. Find more openings, or come back tomorrow |
+| "Nobody's left to email today" | You've reached your daily limit, or everyone found has been emailed. Find more openings, or choose hours to send in and the batch carries on tomorrow |
+| "Wait for this to finish first" | Jawbber does one search and one mail task at a time. Wait, or press **Stop** on the one in the corner |
 | Many emails bounce | That's expected for guessed addresses: Jawbber tries the next one. Keep batches small |
 | "This computer has no keychain" (Linux) | Set the `JAWBBER_GMAIL_APP_PASSWORD` environment variable to your app password instead |
 
@@ -388,7 +416,8 @@ usual.
 [Development](#development).
 
 **What if my computer sleeps while sending?** Sending pauses. When it wakes, Jawbber carries on. If
-you closed Jawbber, the next batch picks up where it stopped.
+you close Jawbber, a batch that was waiting or sending ends there, and the next batch picks up where
+it stopped.
 
 ## Use it considerately
 
@@ -435,7 +464,7 @@ npm run build    # Update src/jawbber/static. Commit the result
 | `templates.py` | Fills in the emails people write |
 | `store.py` | The SQLite database, including upgrades from earlier versions |
 | `workspace.py` | The data folder, settings and keychain |
-| `jobs.py` | Runs long tasks in the background, with progress and a stop button |
+| `jobs.py` | Runs long tasks in the background, with progress, cooldowns and a stop button |
 | `models.py` | The data types shared by all of these |
 
 To search in more cities, add them to `City` in `models.py`. The dashboard picks them up from there.

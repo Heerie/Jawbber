@@ -23,6 +23,10 @@ _AUTOMATIC = re.compile(
 _FAILED_RECIPIENT = re.compile(rb"^Final-Recipient:\s*rfc822;\s*<?([^\s>]+)", re.I | re.M)
 
 
+class GmailUnreachable(JawbberError):
+    """The internet connection is down, or Gmail is."""
+
+
 class Attachment(NamedTuple):
     filename: str
     pdf: bytes
@@ -148,4 +152,4 @@ def _readable_errors() -> Iterator[None]:
     except (smtplib.SMTPException, imaplib.IMAP4.error) as error:
         raise JawbberError(f"Gmail returned an error: {error}") from error
     except OSError as error:
-        raise JawbberError("Couldn't reach Gmail. Check your internet connection.") from error
+        raise GmailUnreachable("Couldn't reach Gmail. Check your internet connection.") from error

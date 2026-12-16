@@ -29,7 +29,8 @@ export function CompaniesSection({ companies, role }: { companies: Company[]; ro
   const [filter, setFilter] = useState("");
   const [dialog, setDialog] = useState<"send" | "recruiter">();
   const findPeople = useStartJob<void>(api.findPeople);
-  const busy = useBusy();
+  const researching = useBusy("research");
+  const sending = useBusy("mail");
 
   const count = (...statuses: Company["status"][]) =>
     companies.filter((company) => statuses.includes(company.status)).length;
@@ -62,7 +63,7 @@ export function CompaniesSection({ companies, role }: { companies: Company[]; ro
           <Button
             variant="contained"
             startIcon={<SendIcon />}
-            disabled={busy}
+            disabled={sending}
             onClick={() => setDialog("send")}
           >
             Review and send
@@ -89,7 +90,7 @@ export function CompaniesSection({ companies, role }: { companies: Company[]; ro
           sx={{ maxWidth: 360 }}
         />
         {waiting > 0 && (
-          <Button disabled={busy} onClick={() => findPeople.mutate()}>
+          <Button disabled={researching} onClick={() => findPeople.mutate()}>
             Find people at {waiting} more
           </Button>
         )}

@@ -67,7 +67,7 @@ def test_shows_the_cooldown_and_checks_for_bounces_right_after(
     pauses: list[float] = []
     monkeypatch.setattr(outreach, "PAUSE_SECONDS", (45, 45))
     monkeypatch.setattr(outreach, "_BOUNCE_SECONDS", 20)
-    monkeypatch.setattr(Job, "wait", lambda job, seconds: pauses.append(seconds) is None and False)
+    monkeypatch.setattr(Job, "cool_down", lambda job, seconds: pauses.append(seconds))
     gmail.exists = {"careers@a.com", "careers@b.com"}
     for name in "AB":
         add_company(store, name)

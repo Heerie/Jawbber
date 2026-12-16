@@ -15,7 +15,7 @@ import Typography from "@mui/material/Typography";
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { JobPanel } from "./components/JobPanel";
+import { JobPanels } from "./components/JobPanel";
 import { HomePage, type View } from "./pages/HomePage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { TemplatesPage } from "./pages/TemplatesPage";
@@ -32,7 +32,7 @@ export function App() {
   return (
     <QueryClientProvider client={client}>
       <Shell />
-      <JobPanel />
+      <JobPanels />
       <Snackbar
         open={error !== ""}
         autoHideDuration={8000}

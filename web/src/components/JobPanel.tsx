@@ -13,18 +13,36 @@ import Typography from "@mui/material/Typography";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { api, type Job } from "../api";
-import { duration, useJob } from "../hooks";
+import { api, type Job, type Lane } from "../api";
+import { duration, LONG_WAIT, useJob } from "../hooks";
 import { tone } from "../theme";
 
-/** What Jawbber is doing, in a panel in the corner, like an upload in Google Drive. */
-export function JobPanel() {
-  const job = useJob();
+/** What Jawbber is doing, in the corner, like uploads in Google Drive. */
+export function JobPanels() {
+  return (
+    <Stack
+      spacing={1}
+      sx={{
+        position: "fixed",
+        zIndex: "speedDial", // Under dialogs, so it never covers their buttons.
+        right: { xs: 8, sm: 24 },
+        bottom: { xs: 8, sm: 24 },
+        width: { xs: "calc(100% - 16px)", sm: 420 },
+      }}
+    >
+      <JobPanel lane="research" />
+      <JobPanel lane="mail" />
+    </Stack>
+  );
+}
+
+function JobPanel({ lane }: { lane: Lane }) {
+  const job = useJob(lane);
   const [open, setOpen] = useState(false);
   const client = useQueryClient();
   const end = useMutation({
-    mutationFn: api.endJob,
-    onSuccess: () => client.invalidateQueries({ queryKey: ["job"] }),
+    mutationFn: () => api.endJob(lane),
+    onSuccess: () => client.invalidateQueries({ queryKey: ["jobs"] }),
   });
 
   return (
@@ -33,11 +51,6 @@ export function JobPanel() {
         role="status"
         aria-live="polite"
         sx={{
-          position: "fixed",
-          zIndex: "snackbar",
-          right: { xs: 8, sm: 24 },
-          bottom: { xs: 8, sm: 24 },
-          width: { xs: "calc(100% - 16px)", sm: 420 },
           borderRadius: "16px",
           bgcolor: tone.surfaceHighest,
           boxShadow: "0 4px 16px rgba(0, 0, 0, 0.4)",
@@ -102,15 +115,26 @@ export function JobPanel() {
   );
 }
 
-function headline({ label, running, done, total, error }: Job): string {
+const dayAndTime = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  hour: "numeric",
+  minute: "2-digit",
+});
+
+function headline({ label, running, stopped, done, total, error }: Job): string {
   const progress = total ? ` ${done} of ${total}` : "";
   if (running) return `${label}${progress}`;
-  return error ? `${label}: stopped` : `${label}: done`;
+  return error || stopped ? `${label}: stopped` : `${label}: done`;
 }
 
 /** The countdown while sending, otherwise the latest thing that happened. */
 function detail(job: Job): string {
   if (job.error) return job.error;
+  if (job.running && job.cooldown > LONG_WAIT) {
+    // To the nearest minute, or 8:00 would flicker to 7:59.
+    const opening = Math.round((Date.now() + job.cooldown * 1000) / 60_000) * 60_000;
+    return `Waiting until ${dayAndTime.format(opening)}`;
+  }
   if (job.running && job.cooldown > 0) {
     const next = `Next in ${clock(job.cooldown)}`;
     return job.seconds_left ? `${next} · ${duration(job.seconds_left)} left` : next;

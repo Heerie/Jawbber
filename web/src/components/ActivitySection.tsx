@@ -20,7 +20,7 @@ const when = (iso: string) => formatter.format(new Date(iso));
 export function ActivitySection({ emails, replies }: { emails: Email[]; replies: Reply[] }) {
   const [all, setAll] = useState(false);
   const check = useStartJob<void>(api.checkInbox);
-  const busy = useBusy();
+  const busy = useBusy("mail");
 
   return (
     <Section

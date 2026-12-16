@@ -1,6 +1,7 @@
 """The web server behind the dashboard. It only answers the computer it runs on."""
 
 from collections.abc import Awaitable, Callable
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
@@ -15,7 +16,7 @@ from jawbber.dashboard import Dashboard, build_dashboard
 from jawbber.errors import JawbberError
 from jawbber.gmail import Gmail
 from jawbber.jobs import Job, JobRunner, JobView
-from jawbber.models import City, Company, ContactKind, Draft, Profile, Role, Search
+from jawbber.models import City, Company, ContactKind, Draft, Profile, Role, Search, Window
 from jawbber.outreach import PAUSE_SECONDS, Outreach
 from jawbber.scout import Scout
 from jawbber.store import Store
@@ -29,13 +30,20 @@ _CONTENT_POLICY = (
 )
 
 
+class Lane(StrEnum):
+    """Claude's work and Gmail's run side by side. Each does one job at a time."""
+
+    RESEARCH = "research"
+    MAIL = "mail"
+
+
 class Services:
     """Builds the parts of the app from the user's current settings."""
 
     def __init__(self, workspace: Workspace) -> None:
         self.workspace = workspace
         self.store = Store(workspace.database)
-        self.jobs = JobRunner()
+        self.jobs = {lane: JobRunner() for lane in Lane}
 
     def gmail(self) -> Gmail:
         address, password = self.workspace.settings().gmail_address, GMAIL_APP_PASSWORD.get()
@@ -53,10 +61,9 @@ class Services:
         return Scout(self.store, claude, self.workspace)
 
     def outreach(self) -> Outreach:
-        settings = self.workspace.settings()
-        if not settings.full_name:
+        if not self.workspace.settings().full_name:
             raise JawbberError("Add your name in Settings first.")
-        return Outreach(self.store, settings, self.gmail(), self.workspace.resume)
+        return Outreach(self.store, self.workspace.settings, self.gmail(), self.workspace.resume)
 
 
 class Setup(BaseModel):
@@ -93,11 +100,13 @@ class Recruiter(BaseModel):
 class Batch(BaseModel):
     contact_ids: list[int] = Field(min_length=1, max_length=100)
     sample: bool = False
+    window: Window | None = None  # None sends right away.
 
 
 def create_app(services: Services, port: int) -> FastAPI:
     app = FastAPI(title="Jawbber", openapi_url=None)
-    workspace, store, jobs = services.workspace, services.store, services.jobs
+    workspace, store = services.workspace, services.store
+    research, mail = services.jobs[Lane.RESEARCH], services.jobs[Lane.MAIL]
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     @app.middleware("http")
@@ -147,7 +156,11 @@ def create_app(services: Services, port: int) -> FastAPI:
         if invalid := [text for text, domain in blocked.items() if not domain]:
             raise JawbberError(f'"{invalid[0]}" isn\'t a company domain. Use the form example.com.')
         settings.blocked_domains = sorted({domain for domain in blocked.values() if domain})
-        settings.gmail_address = workspace.settings().gmail_address
+        # These two are saved by connecting Gmail and by sending, so a page opened before that
+        # mustn't undo them.
+        current = workspace.settings()
+        settings.gmail_address = current.gmail_address
+        settings.send_window = current.send_window
         workspace.save_settings(settings)
         return get_settings()
 
@@ -182,7 +195,7 @@ def create_app(services: Services, port: int) -> FastAPI:
     @app.post("/api/profile", status_code=202)
     def read_resume() -> JobView:
         scout = services.scout()
-        return jobs.start("Reading your resume", scout.read_resume).view()
+        return research.start("Reading your resume", scout.read_resume).view()
 
     # Companies and people
 
@@ -195,7 +208,9 @@ def create_app(services: Services, port: int) -> FastAPI:
         if not workspace.resume.exists():
             raise JawbberError("Upload your resume first.")
         scout = services.scout()
-        return jobs.start("Finding companies", lambda job: scout.find_openings(search, job)).view()
+        return research.start(
+            "Finding companies", lambda job: scout.find_openings(search, job)
+        ).view()
 
     @app.post("/api/people", status_code=202)
     def find_people() -> JobView:
@@ -203,7 +218,9 @@ def create_app(services: Services, port: int) -> FastAPI:
         companies = [c for c in store.companies() if c.included and not c.researched]
         if not companies:
             raise JawbberError("Every selected company has been looked up already.")
-        return jobs.start("Finding people", lambda job: scout.find_people(companies, job)).view()
+        return research.start(
+            "Finding people", lambda job: scout.find_people(companies, job)
+        ).view()
 
     @app.patch("/api/companies/{company_id}", status_code=204)
     def update_company(company_id: int, update: CompanyUpdate) -> None:
@@ -248,34 +265,42 @@ def create_app(services: Services, port: int) -> FastAPI:
     # Email
 
     @app.get("/api/drafts")
-    def get_drafts(size: Annotated[int, Query(ge=1, le=100)] = 20) -> list[Draft]:
-        return services.outreach().plan(size)
+    def get_drafts(
+        size: Annotated[int, Query(ge=1, le=100)] = 20, scheduled: bool = False
+    ) -> list[Draft]:
+        return services.outreach().plan(size, scheduled=scheduled)
 
     @app.post("/api/batches", status_code=202)
     def start_batch(batch: Batch) -> JobView:
         outreach = services.outreach()
         if batch.sample:
-            return jobs.start(
+            return mail.start(
                 "Sending you samples", lambda job: outreach.send_samples(batch.contact_ids, job)
             ).view()
-        return jobs.start(
-            "Sending emails", lambda job: outreach.send(batch.contact_ids, job)
-        ).view()
+        job = mail.start(
+            "Sending emails", lambda job: outreach.send(batch.contact_ids, job, batch.window)
+        )
+        settings = workspace.settings()
+        workspace.save_settings(settings.model_copy(update={"send_window": batch.window}))
+        return job.view()
 
     @app.post("/api/inbox/check", status_code=202)
     def check_inbox() -> JobView:
         outreach = services.outreach()
-        return jobs.start("Checking your inbox", outreach.check_inbox).view()
+        return mail.start("Checking your inbox", outreach.check_inbox).view()
 
-    # The background job
+    # Background jobs
 
-    @app.get("/api/job")
-    def get_job() -> JobView | None:
-        return jobs.current.view() if jobs.current else None
+    @app.get("/api/jobs")
+    def get_jobs() -> dict[Lane, JobView | None]:
+        return {
+            lane: runner.current.view() if runner.current else None
+            for lane, runner in services.jobs.items()
+        }
 
-    @app.delete("/api/job", status_code=204)
-    def end_job() -> None:
-        jobs.end()
+    @app.delete("/api/jobs/{lane}", status_code=204)
+    def end_job(lane: Lane) -> None:
+        services.jobs[lane].end()
 
     app.mount("/", StaticFiles(directory=_STATIC, html=True))
     return app

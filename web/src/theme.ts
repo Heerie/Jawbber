@@ -103,10 +103,25 @@ export const theme = createTheme({
     MuiDialog: {
       styleOverrides: { paper: { borderRadius: 28, background: tone.surfaceHigh } },
     },
+    MuiDialogActions: { styleOverrides: { root: { flexWrap: "wrap", rowGap: 8 } } },
     MuiLinearProgress: {
       styleOverrides: {
         root: { height: 4, borderRadius: 4, background: tone.surfaceHighest },
         bar: { borderRadius: 4, transition: `transform 400ms ${standard}` },
+      },
+    },
+    MuiToggleButton: {
+      styleOverrides: {
+        root: {
+          gap: 8,
+          paddingInline: 16,
+          textTransform: "none",
+          whiteSpace: "nowrap",
+          borderColor: tone.outline,
+          "&.Mui-selected": { background: tone.primaryContainer, color: tone.onPrimaryContainer },
+          "&:first-of-type": { borderRadius: "999px 0 0 999px" },
+          "&:last-of-type": { borderRadius: "0 999px 999px 0" },
+        },
       },
     },
     MuiCheckbox: { styleOverrides: { root: { color: tone.outline } } },

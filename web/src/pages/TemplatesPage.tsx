@@ -13,7 +13,6 @@ import { api, type ContactKind, type SettingsView, type Template } from "../api"
 import { EmailPreview } from "../components/EmailPreview";
 import { Section } from "../components/Section";
 import { useChangeSettings, useSettings } from "../hooks";
-import { tone } from "../theme";
 
 const KINDS: Record<ContactKind, string> = {
   leader: "Founders and leaders",
@@ -81,18 +80,6 @@ function Editor({ view: { settings, placeholders } }: { view: SettingsView }) {
         exclusive
         value={kind}
         onChange={(_, value: ContactKind | null) => value && setKind(value)}
-        sx={{
-          flexWrap: "wrap",
-          "& .MuiToggleButton-root": {
-            px: 2,
-            gap: 1,
-            textTransform: "none",
-            borderColor: tone.outline,
-            "&.Mui-selected": { bgcolor: tone.primaryContainer, color: tone.onPrimaryContainer },
-          },
-          "& .MuiToggleButton-root:first-of-type": { borderRadius: "999px 0 0 999px" },
-          "& .MuiToggleButton-root:last-of-type": { borderRadius: "0 999px 999px 0" },
-        }}
       >
         {Object.entries(KINDS).map(([value, label]) => (
           <ToggleButton key={value} value={value}>

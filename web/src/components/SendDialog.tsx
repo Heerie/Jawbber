@@ -20,36 +20,41 @@ import { api } from "../api";
 import { duration, useSettings, useStartJob } from "../hooks";
 import { tone } from "../theme";
 import { EmailPreview } from "./EmailPreview";
+import { SendTime, validHours } from "./SendTime";
 
 const SIZES = [5, 10, 20, 40];
 const SAMPLES = 3;
 
 /** Every email in the next batch. Nothing is sent until the user confirms here. */
 export function SendDialog({ onClose }: { onClose: () => void }) {
+  const settings = useSettings().data;
   const [size, setSize] = useState(20);
+  const [hours, setHours] = useState(settings?.settings.send_window ?? null);
+  const scheduled = hours !== null;
   const { data: drafts = [], error, isFetching } = useQuery({
-    queryKey: ["drafts", size],
-    queryFn: () => api.drafts(size),
+    queryKey: ["drafts", size, scheduled],
+    queryFn: () => api.drafts(size, scheduled),
     gcTime: 0,
     retry: false,
   });
-  const [shortest, longest] = useSettings().data?.pause_seconds ?? [45, 120];
+  const [shortest, longest] = settings?.pause_seconds ?? [45, 120];
   const send = useStartJob(api.send);
 
-  const start = (count: number, sample: boolean) =>
-    send.mutate(
-      { contact_ids: drafts.slice(0, count).map((draft) => draft.contact_id), sample },
-      { onSuccess: onClose },
-    );
+  const contact_ids = drafts.map((draft) => draft.contact_id);
   const ready = drafts.length > 0 && !isFetching && !send.isPending;
   const total = Math.max(drafts.length - 1, 0) * ((shortest + longest) / 2);
+  const emails = drafts.length === 1 ? "1 email" : `${drafts.length} emails`;
 
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="md">
       <DialogTitle>Review the next batch</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
-          <Stack direction="row" spacing={2} sx={{ alignItems: "center", pt: 1 }}>
+          <Stack
+            direction={{ xs: "column", sm: "row" }}
+            spacing={2}
+            sx={{ alignItems: { sm: "center" }, pt: 1 }}
+          >
             <TextField
               select
               size="small"
@@ -67,16 +72,19 @@ export function SendDialog({ onClose }: { onClose: () => void }) {
             {drafts.length > 0 && (
               <Typography variant="body2" color="textSecondary">
                 Takes {duration(total)}. Jawbber waits {shortest} to {longest} seconds between
-                emails, like a person would. Keep this computer on.
+                emails, like a person would. Keep this computer on and Jawbber running.
+                {scheduled && " What doesn't fit carries on the next weekday."}
               </Typography>
             )}
           </Stack>
+          <SendTime hours={hours} onChange={setHours} />
           {isFetching && <LinearProgress />}
           {error && <Alert severity="warning">{error.message}</Alert>}
           {!isFetching && !error && drafts.length === 0 && (
             <Alert severity="info">
-              Nobody's left to email today. Find more openings, or come back tomorrow if you've
-              reached your daily limit.
+              {scheduled
+                ? "Nobody's left to email. Find more openings first."
+                : "Nobody's left to email today. Find more openings or, if you've reached your daily limit, choose hours to carry on tomorrow."}
             </Alert>
           )}
           <div>
@@ -108,11 +116,23 @@ export function SendDialog({ onClose }: { onClose: () => void }) {
       </DialogContent>
       <DialogActions sx={{ px: 3, pb: 2.5 }}>
         <Button onClick={onClose}>Cancel</Button>
-        <Button disabled={!ready} onClick={() => start(SAMPLES, true)}>
+        <Button
+          disabled={!ready}
+          onClick={() =>
+            send.mutate(
+              { contact_ids: contact_ids.slice(0, SAMPLES), sample: true },
+              { onSuccess: onClose },
+            )
+          }
+        >
           Send me samples
         </Button>
-        <Button variant="contained" disabled={!ready} onClick={() => start(drafts.length, false)}>
-          Send {drafts.length === 1 ? "1 email" : `${drafts.length} emails`}
+        <Button
+          variant="contained"
+          disabled={!ready || !validHours(hours)}
+          onClick={() => send.mutate({ contact_ids, window: hours }, { onSuccess: onClose })}
+        >
+          {scheduled ? `Schedule ${emails}` : `Send ${emails}`}
         </Button>
       </DialogActions>
     </Dialog>
